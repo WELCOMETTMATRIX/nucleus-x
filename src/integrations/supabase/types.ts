@@ -14,7 +14,198 @@ export type Database = {
   }
   public: {
     Tables: {
-      [_ in never]: never
+      hive_bots: {
+        Row: {
+          active: boolean
+          best_pos: Json
+          best_score: number
+          colony: number
+          created_at: string
+          experiments: number
+          generation: number
+          id: string
+          name: string
+          parent_id: string | null
+          pos: Json
+          role: string
+          stagnation: number
+          strategy: string
+          vel: Json
+        }
+        Insert: {
+          active?: boolean
+          best_pos: Json
+          best_score?: number
+          colony: number
+          created_at?: string
+          experiments?: number
+          generation?: number
+          id?: string
+          name: string
+          parent_id?: string | null
+          pos: Json
+          role: string
+          stagnation?: number
+          strategy?: string
+          vel: Json
+        }
+        Update: {
+          active?: boolean
+          best_pos?: Json
+          best_score?: number
+          colony?: number
+          created_at?: string
+          experiments?: number
+          generation?: number
+          id?: string
+          name?: string
+          parent_id?: string | null
+          pos?: Json
+          role?: string
+          stagnation?: number
+          strategy?: string
+          vel?: Json
+        }
+        Relationships: []
+      }
+      hive_experiments: {
+        Row: {
+          bot_id: string | null
+          bot_name: string | null
+          colony: number
+          created_at: string
+          cycle: number
+          id: number
+          metrics: Json
+          params: Json
+          score: number
+        }
+        Insert: {
+          bot_id?: string | null
+          bot_name?: string | null
+          colony: number
+          created_at?: string
+          cycle: number
+          id?: number
+          metrics: Json
+          params: Json
+          score: number
+        }
+        Update: {
+          bot_id?: string | null
+          bot_name?: string | null
+          colony?: number
+          created_at?: string
+          cycle?: number
+          id?: number
+          metrics?: Json
+          params?: Json
+          score?: number
+        }
+        Relationships: []
+      }
+      hive_messages: {
+        Row: {
+          colony: number | null
+          content: string
+          created_at: string
+          cycle: number
+          from_name: string
+          from_role: string
+          id: number
+          kind: string
+        }
+        Insert: {
+          colony?: number | null
+          content: string
+          created_at?: string
+          cycle: number
+          from_name: string
+          from_role: string
+          id?: number
+          kind: string
+        }
+        Update: {
+          colony?: number | null
+          content?: string
+          created_at?: string
+          cycle?: number
+          from_name?: string
+          from_role?: string
+          id?: number
+          kind?: string
+        }
+        Relationships: []
+      }
+      hive_reports: {
+        Row: {
+          body: string
+          created_at: string
+          cycle: number
+          data: Json
+          id: number
+          title: string
+        }
+        Insert: {
+          body: string
+          created_at?: string
+          cycle: number
+          data: Json
+          id?: number
+          title: string
+        }
+        Update: {
+          body?: string
+          created_at?: string
+          cycle?: number
+          data?: Json
+          id?: number
+          title?: string
+        }
+        Relationships: []
+      }
+      hive_state: {
+        Row: {
+          best: Json | null
+          cycle: number
+          discoveries: Json
+          factors: Json
+          id: number
+          last_error: string | null
+          last_run_at: string | null
+          lock_until: string
+          status: string
+          total_experiments: number
+          updated_at: string
+        }
+        Insert: {
+          best?: Json | null
+          cycle?: number
+          discoveries?: Json
+          factors?: Json
+          id?: number
+          last_error?: string | null
+          last_run_at?: string | null
+          lock_until?: string
+          status?: string
+          total_experiments?: number
+          updated_at?: string
+        }
+        Update: {
+          best?: Json | null
+          cycle?: number
+          discoveries?: Json
+          factors?: Json
+          id?: number
+          last_error?: string | null
+          last_run_at?: string | null
+          lock_until?: string
+          status?: string
+          total_experiments?: number
+          updated_at?: string
+        }
+        Relationships: []
+      }
     }
     Views: {
       [_ in never]: never
