@@ -1,0 +1,34 @@
+import { describe, it, expect } from "vitest";
+import { evaluate, ITER_LIKE, BASE_TECH, tauIPB98 } from "./model";
+import { seedPopulation, runCycle, defaultFactors, type Bot } from "./engine";
+
+describe("hive model", () => {
+  it("IPB98 gives ITER τE ≈ 3.7 s at ~87 MW loss power", () => {
+    const t = tauIPB98(15, 5.3, 87, 10.1, 6.2, 2 / 6.2, 1.7);
+    expect(t).toBeGreaterThan(3); expect(t).toBeLessThan(4.5);
+  });
+  it("ITER-like design is feasible and produces gain", () => {
+    const m = evaluate(ITER_LIKE, BASE_TECH);
+    console.log(m);
+    expect(m.Q).toBeGreaterThan(1);
+  });
+  it("density above Greenwald limit is flagged", () => {
+    expect(evaluate({ ...ITER_LIKE, n20: 3 }, BASE_TECH).violations).toContain("Greenwald density limit");
+  });
+});
+
+describe("hive engine", () => {
+  it("1000 bots, best score never decreases over cycles", () => {
+    const bots = seedPopulation(1).map((b, i) => ({ ...b, id: String(i) })) as Bot[];
+    expect(bots.length).toBe(1000);
+    let f = defaultFactors(); let best: { score: number; pos: number[] } | null = null; const hist: number[] = [];
+    const t0 = Date.now();
+    for (let c = 1; c <= 15; c++) {
+      const r = runCycle(c, bots.filter((b) => b.active), f, best, c);
+      f = r.factors; best = r.globalBest; hist.push(best!.score);
+      for (const s of r.spawned) bots.push({ ...s, id: `n${c}-${Math.random()}` } as Bot);
+    }
+    console.log("ms/cycle", (Date.now() - t0) / 15, hist.map((h) => h.toFixed(2)).join(" "), best && JSON.stringify(runCycle(16, bots.filter(b=>b.active), f, best, 99).globalBest?.metrics));
+    for (let i = 1; i < hist.length; i++) expect(hist[i]!).toBeGreaterThanOrEqual(hist[i - 1]!);
+  });
+});
