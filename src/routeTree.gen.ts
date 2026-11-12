@@ -10,11 +10,17 @@
 
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
+import { Route as HiveRouteImport } from './routes/hive'
 import { Route as ApiPublicHiveCycleRouteImport } from './routes/api/public/hive/cycle'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
   path: '/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const HiveRoute = HiveRouteImport.update({
+  id: '/hive',
+  path: '/hive',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ApiPublicHiveCycleRoute = ApiPublicHiveCycleRouteImport.update({
@@ -25,27 +31,31 @@ const ApiPublicHiveCycleRoute = ApiPublicHiveCycleRouteImport.update({
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
+  '/hive': typeof HiveRoute
   '/api/public/hive/cycle': typeof ApiPublicHiveCycleRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
+  '/hive': typeof HiveRoute
   '/api/public/hive/cycle': typeof ApiPublicHiveCycleRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
+  '/hive': typeof HiveRoute
   '/api/public/hive/cycle': typeof ApiPublicHiveCycleRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
-  fullPaths: '/' | '/api/public/hive/cycle'
+  fullPaths: '/' | '/hive' | '/api/public/hive/cycle'
   fileRoutesByTo: FileRoutesByTo
-  to: '/' | '/api/public/hive/cycle'
-  id: '__root__' | '/' | '/api/public/hive/cycle'
+  to: '/' | '/hive' | '/api/public/hive/cycle'
+  id: '__root__' | '/' | '/hive' | '/api/public/hive/cycle'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
+  HiveRoute: typeof HiveRoute
   ApiPublicHiveCycleRoute: typeof ApiPublicHiveCycleRoute
 }
 
@@ -56,6 +66,13 @@ declare module '@tanstack/react-router' {
       path: '/'
       fullPath: '/'
       preLoaderRoute: typeof IndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/hive': {
+      id: '/hive'
+      path: '/hive'
+      fullPath: '/hive'
+      preLoaderRoute: typeof HiveRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/api/public/hive/cycle': {
@@ -70,6 +87,7 @@ declare module '@tanstack/react-router' {
 
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
+  HiveRoute: HiveRoute,
   ApiPublicHiveCycleRoute: ApiPublicHiveCycleRoute,
 }
 export const routeTree = rootRouteImport
