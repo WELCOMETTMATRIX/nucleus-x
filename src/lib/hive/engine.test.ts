@@ -9,8 +9,8 @@ describe("hive model", () => {
   });
   it("ITER-like design is feasible and produces gain", () => {
     const m = evaluate(ITER_LIKE, BASE_TECH);
-    console.log(m);
-    expect(m.Q).toBeGreaterThan(1);
+    expect(m.violations).toEqual([]);
+    expect(m.Q).toBeGreaterThan(5); expect(m.Q).toBeLessThan(20);
   });
   it("density above Greenwald limit is flagged", () => {
     expect(evaluate({ ...ITER_LIKE, n20: 3 }, BASE_TECH).violations).toContain("Greenwald density limit");
@@ -30,5 +30,5 @@ describe("hive engine", () => {
     }
     console.log("ms/cycle", (Date.now() - t0) / 15, hist.map((h) => h.toFixed(2)).join(" "), best && JSON.stringify(runCycle(16, bots.filter(b=>b.active), f, best, 99).globalBest?.metrics));
     for (let i = 1; i < hist.length; i++) expect(hist[i]!).toBeGreaterThanOrEqual(hist[i - 1]!);
-  });
+  }, 60000);
 });

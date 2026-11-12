@@ -52,7 +52,9 @@ export function evaluate(d: Design, tech: Tech): Metrics {
   const betaN = (betaPct * a * d.B) / d.Ip;
   const nG = d.Ip / (Math.PI * a * a);
   const greenwald = d.n20 / nG;
-  const q95 = (5 * a * a * d.B * (1 + d.kappa * d.kappa)) / (2 * d.R * d.Ip);
+  // ITER Physics Basis q95 with assumed triangularity δ = 0.33.
+  const dl = 0.33;
+  const q95 = ((5 * a * a * d.B) / (d.R * d.Ip)) * ((1 + d.kappa ** 2 * (1 + 2 * dl ** 2 - 1.2 * dl ** 3)) / 2) * ((1.17 - 0.65 * eps) / (1 - eps * eps) ** 2);
   const gap = d.R - a - 1.2; // blanket + shield thickness on the inboard side
   const coilB = gap > 0.3 ? (d.B * d.R) / gap : 999;
 
@@ -68,7 +70,7 @@ export function evaluate(d: Design, tech: Tech): Metrics {
   const magnet = (d.B * d.B * volume) / (5.3 * 5.3 * 830);
   const cost = 0.45 * (volume / 830) ** 0.7 + 0.45 * magnet ** 0.6 * (tech.hts ? 1.25 : 1) + 0.1 * (d.Pheat / 50);
   const Qc = Math.min(Q, 100);
-  const score = 10 * Math.log10(1 + Qc) - 3 * cost - 25 * penalty;
+  const score = 10 * Math.log10(1 + Qc) - 3 * cost - (penalty > 0 ? 5 + 25 * penalty : 0);
   return { a, volume, TkeV: T, tauE, Pfus, Palpha, Pbrem, Q, betaN, greenwald, q95, coilB, cost, violations, penalty, score, ignited: Q >= 50 && penalty === 0 };
 }
 
