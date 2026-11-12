@@ -37,15 +37,15 @@ export function Lab() {
   const [p, setP] = useState<Params>(DEFAULTS);
   const [qm, setQm] = useState(1);
   const [showField, setShowField] = useState(true);
-  const [running, setRunning] = useState(false);
+  const running = true; // experiments run automatically and restart forever — no human start button
   const [data, setData] = useState<Snapshot[]>([derive(0, DEFAULTS.TkeV, DEFAULTS)]);
   const [runs, setRuns] = useState<Run[]>([]);
   const scene = useRef<SceneState>({ TkeV: p.TkeV, B: p.B, qm, n20: p.n20, showField });
-  const sim = useRef({ t: 0, T: p.TkeV });
+  const sim = useRef({ t: 0, T: p.TkeV, peakQ: 0, peakT: 0, peakP: 0 });
 
   useEffect(() => { Object.assign(scene.current, { B: p.B, qm, n20: p.n20, showField }); }, [p, qm, showField]);
 
-  const reset = (np = p) => { sim.current = { t: 0, T: np.TkeV }; scene.current.TkeV = np.TkeV; setData([derive(0, np.TkeV, np)]); };
+  const reset = (np = p) => { sim.current = { t: 0, T: np.TkeV, peakQ: 0, peakT: 0, peakP: 0 }; scene.current.TkeV = np.TkeV; setData([derive(0, np.TkeV, np)]); };
 
   useEffect(() => {
     if (!running) return;
@@ -54,22 +54,22 @@ export function Lab() {
       const s = sim.current;
       const batch: Snapshot[] = [];
       for (let k = 0; k < 5; k++) { s.T = step(s.T, p, DT); s.t += DT; }
-      batch.push(derive(s.t, s.T, p));
+      const snap = derive(s.t, s.T, p);
+      batch.push(snap);
+      s.peakQ = Math.max(s.peakQ, snap.Q); s.peakT = Math.max(s.peakT, snap.TkeV); s.peakP = Math.max(s.peakP, snap.Pfus);
       scene.current.TkeV = s.T;
       setData((d) => [...d, ...batch]);
       if (s.t >= p.duration) {
-        setRunning(false);
-        setData((d) => {
-          setRuns((r) => [{ id: Date.now(), label: `Run ${r.length + 1} · ${p.B}T · τE ${p.tauE}s`, peakQ: Math.max(...d.map((x) => x.Q)), peakT: Math.max(...d.map((x) => x.TkeV)), peakPfus: Math.max(...d.map((x) => x.Pfus)) }, ...r].slice(0, 8));
-          return d;
-        });
+        const done = { peakQ: s.peakQ, peakT: s.peakT, peakPfus: s.peakP };
+        setRuns((r) => [{ id: Date.now(), label: `Auto run ${r.length + 1} · ${p.B}T · τE ${p.tauE}s`, ...done }, ...r].slice(0, 8));
+        reset();
       }
     }, 50);
     return () => clearInterval(id);
   }, [running, p]);
 
   const cur = data[data.length - 1] ?? derive(0, p.TkeV, p);
-  const update = (k: keyof Params, v: number) => { const np = { ...p, [k]: v }; setP(np); if (!running) reset(np); };
+  const update = (k: keyof Params, v: number) => { const np = { ...p, [k]: v }; setP(np); reset(np); };
 
   // AI
   const [agent, setAgent] = useState<string>("physics");
@@ -100,7 +100,7 @@ export function Lab() {
         <div className="pointer-events-auto flex gap-2 font-mono text-xs">
           <a href="/hive" className="rounded border border-primary bg-card/70 px-3 py-1.5 text-primary backdrop-blur">Hive engine →</a>
           {Object.keys(PRESETS).map((k) => (
-            <button key={k} onClick={() => { const np = { ...p, ...PRESETS[k] } as Params; setP(np); setRunning(false); reset(np); }} className="rounded border border-border bg-card/70 px-3 py-1.5 backdrop-blur hover:border-primary">{k}</button>
+            <button key={k} onClick={() => { const np = { ...p, ...PRESETS[k] } as Params; setP(np); reset(np); }} className="rounded border border-border bg-card/70 px-3 py-1.5 backdrop-blur hover:border-primary">{k}</button>
           ))}
         </div>
       </header>
@@ -120,10 +120,7 @@ export function Lab() {
             <Slider min={0.2} max={4} step={0.1} value={[qm]} onValueChange={([v]) => setQm(v ?? 1)} />
           </div>
           <label className="flex items-center justify-between text-xs">Magnetic field lines <Switch checked={showField} onCheckedChange={setShowField} /></label>
-          <div className="flex gap-2 pt-1">
-            <Button className="flex-1" onClick={() => { if (cur.t >= p.duration) reset(); setRunning((r) => !r); }}>{running ? "Pause" : cur.t > 0 && cur.t < p.duration ? "Resume" : "Run experiment"}</Button>
-            <Button variant="outline" onClick={() => { setRunning(false); reset(); }}>Reset</Button>
-          </div>
+          <p className="flex items-center gap-2 pt-1 font-mono text-[11px] text-primary"><span className="h-2 w-2 animate-pulse rounded-full bg-primary" />Experiments run automatically, nonstop</p>
         </div>
         {runs.length > 0 && (
           <div className="mt-5">
