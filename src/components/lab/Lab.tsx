@@ -98,6 +98,7 @@ export function Lab() {
           <p className="font-mono text-[11px] uppercase tracking-widest text-muted-foreground">Tokamak fusion laboratory · educational model</p>
         </div>
         <div className="pointer-events-auto flex gap-2 font-mono text-xs">
+          <a href="/hive" className="rounded border border-primary bg-card/70 px-3 py-1.5 text-primary backdrop-blur">Hive engine →</a>
           {Object.keys(PRESETS).map((k) => (
             <button key={k} onClick={() => { const np = { ...p, ...PRESETS[k] } as Params; setP(np); setRunning(false); reset(np); }} className="rounded border border-border bg-card/70 px-3 py-1.5 backdrop-blur hover:border-primary">{k}</button>
           ))}
