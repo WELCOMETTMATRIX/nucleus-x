@@ -28,3 +28,6 @@ use the editor.
   own key and store it in Secrets.
 - **Secrets.** Lovable manages them. Do not put secret values in the repo.
 <!-- LOVABLE:END -->
+
+- Fusion physics lives in plain TS (`src/lib/physics.ts`, tested); the 3D scene only reads it via a ref — keeps the model testable and React renders out of the frame loop.
+- AI agents run through one server function (`src/lib/ai.functions.ts`) using the AI Gateway SDK — keeps prompts and keys server-side.
