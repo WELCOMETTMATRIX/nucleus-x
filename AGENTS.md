@@ -31,3 +31,4 @@ use the editor.
 
 - Fusion physics lives in plain TS (`src/lib/physics.ts`, tested); the 3D scene only reads it via a ref — keeps the model testable and React renders out of the frame loop.
 - AI agents run through one server function (`src/lib/ai.functions.ts`) using the AI Gateway SDK — keeps prompts and keys server-side.
+- The hive engine (`src/lib/hive/engine.ts`, `model.ts`) is pure deterministic math with no AI Gateway calls, so it can run every minute at no AI cost; the DB runner (`run.server.ts`) only loads/saves and holds a single-flight lock row.
