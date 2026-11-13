@@ -34,3 +34,5 @@ use the editor.
 - The hive engine (`src/lib/hive/engine.ts`, `model.ts`) is pure deterministic math with no AI Gateway calls, so it can run every minute at no AI cost; the DB runner (`run.server.ts`) only loads/saves and holds a single-flight lock row.
 - The lab displays the hive-selected design read-only and shares the hive's power-balance integrator; this prevents manual parameter drift and conflicting physics results.
 - Discovery evidence lives in cycle-report data and rendered Markdown; versioned metrics invalidate cached scores when the physics changes so old records cannot dominate a corrected model.
+- Scientific audits run once on the best saved design, outside swarm scoring, using a separate midpoint solver and simulation-only reduced-order control trials; verification must not slow every candidate or imply experimental validation.
+- New cycle reports retain replay inputs, all candidate records, Pareto tradeoffs and scientific evidence without pruning; immutable historical reports separate results by model version.
