@@ -1,5 +1,5 @@
 import { useMemo, useRef, useEffect } from "react";
-import { Canvas, useFrame } from "@react-three/fiber";
+import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import { OrbitControls, Environment, Lightformer } from "@react-three/drei";
 import { EffectComposer, Bloom, Vignette } from "@react-three/postprocessing";
 import * as THREE from "three";
@@ -129,13 +129,25 @@ function Hardware({ aspectRatio }: { aspectRatio: number }) {
   );
 }
 
+function CameraFraming() {
+  const { camera, size } = useThree();
+  useEffect(() => {
+    const distance = Math.max(18, 6 / (Math.tan(21 * Math.PI / 180) * (size.width / size.height)));
+    camera.position.copy(new THREE.Vector3(9, 6, 10).normalize().multiplyScalar(distance));
+    camera.lookAt(0, 0, 0);
+    camera.updateProjectionMatrix();
+  }, [camera, size.width, size.height]);
+  return null;
+}
+
 export function Reactor({ state, aspectRatio = 3.1, elongation = 1.7 }: { state: React.RefObject<SceneState>; aspectRatio?: number; elongation?: number }) {
   const wrap = useRef<HTMLDivElement>(null);
   return (
     <div ref={wrap} className="absolute inset-0">
       <Canvas camera={{ position: [9, 6, 10], fov: 42 }} dpr={[1, 2]} onCreated={() => setTimeout(() => wrap.current?.setAttribute("data-scene-ready", ""), 300)}>
         <color attach="background" args={["#0b0d10"]} />
-        <fog attach="fog" args={["#0b0d10", 14, 30]} />
+        <fog attach="fog" args={["#0b0d10", 30, 70]} />
+        <CameraFraming />
         <ambientLight intensity={0.2} />
         <pointLight position={[0, 0, 0]} intensity={30} color="#ff9a5a" />
         <directionalLight position={[5, 8, 3]} intensity={1.2} />
@@ -150,7 +162,7 @@ export function Reactor({ state, aspectRatio = 3.1, elongation = 1.7 }: { state:
           <Particles state={state} aspectRatio={aspectRatio} />
           <FieldLines state={state} aspectRatio={aspectRatio} />
         </group>
-        <OrbitControls enableDamping minDistance={3} maxDistance={20} target={[0, 0, 0]} />
+        <OrbitControls enableDamping minDistance={3} maxDistance={40} target={[0, 0, 0]} />
         <EffectComposer>
           <Bloom intensity={1.1} luminanceThreshold={0.6} mipmapBlur />
           <Vignette darkness={0.6} />
