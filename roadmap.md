@@ -6,3 +6,11 @@
 - [x] Consistent power balance, convergence checks, and evidence-backed discoveries
 - [x] Complete discovery reports and live UI verification
 - [ ] Confirm unattended scheduled cycles on the published app (blocked: app not published)
+
+## Professional scientific upgrade
+- [ ] Add reproducible independent verification, energy accounting, engineering screening, and simulation-only control trials to saved cycles.
+- [ ] Preserve all new experiments and communications with checked persistence and reproducible seeds.
+- [ ] Add scientific dashboard, step inspection, evidence classifications, and PDF/CSV exports.
+- [ ] Integrate accessible experimental references without inventing missing measurements.
+- [ ] Verify calculations and the saved-cycle reporting flow.
+- [ ] Higher-fidelity transport/MHD verification and complete engineering certification (requires external solver workers, diagnostic datasets, and material/component specifications).
