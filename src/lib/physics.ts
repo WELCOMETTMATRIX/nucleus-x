@@ -23,6 +23,7 @@ export interface Params {
   Pheat: number;     // external heating, MW
   volume: number;    // plasma volume m^3
   duration: number;  // s
+  geometry?: { R: number; A: number; kappa: number; Ip: number };
 }
 
 export const DEFAULTS: Params = { TkeV: 10, n20: 1.0, B: 5.3, tauE: 3.0, Pheat: 50, volume: 830, duration: 20 };
@@ -30,6 +31,12 @@ export const DEFAULTS: Params = { TkeV: 10, n20: 1.0, B: 5.3, tauE: 3.0, Pheat: 
 export interface Snapshot {
   t: number; TkeV: number; n20: number; pressureKPa: number; beta: number;
   Pfus: number; Palpha: number; Pbrem: number; Ploss: number; Q: number; tripleProduct: number; rate: number;
+  tauE: number; residual: number;
+}
+
+/** IPB98(y,2), deuterium-tritium mass 2.5 amu; power MW, density 10^19 m^-3. */
+export function tauIPB98(Ip: number, B: number, P: number, n19: number, R: number, eps: number, kappa: number) {
+  return 0.0562 * Ip ** 0.93 * B ** 0.15 * Math.max(P, 0.5) ** -0.69 * n19 ** 0.41 * 2.5 ** 0.19 * R ** 1.97 * eps ** 0.58 * kappa ** 0.78;
 }
 
 /** Instantaneous derived quantities. Equal D/T mix, n_e = n. */
@@ -40,15 +47,19 @@ export function derive(t: number, TkeV: number, p: Params): Snapshot {
   const PfusDens = rate * E_FUS_J;
   const Pfus = (PfusDens * p.volume) / 1e6;
   const Palpha = Pfus / 5;
-  const Pbrem = (5.35e-37 * n * n * Math.sqrt(TkeV) * p.volume) / 1e6;
+  // Hydrogenic bremsstrahlung coefficient takes electron temperature in eV, not keV.
+  const Pbrem = (5.35e-37 * n * n * Math.sqrt(TkeV * 1000) * p.volume) / 1e6;
+  const g = p.geometry;
+  const tauE = g ? tauIPB98(g.Ip, p.B, p.Pheat + Palpha - Pbrem, p.n20 * 10, g.R, 1 / g.A, g.kappa) : p.tauE;
   const W = 3 * n * TkeV * KEV_J * p.volume; // J
-  const Ploss = W / p.tauE / 1e6;
+  const Ploss = W / tauE / 1e6;
   const pressure = 2 * n * TkeV * KEV_J; // Pa
   const beta = pressure / (p.B * p.B / (2 * MU0));
   return {
     t, TkeV, n20: p.n20, pressureKPa: pressure / 1e3, beta,
     Pfus, Palpha, Pbrem, Ploss, Q: p.Pheat > 0 ? Pfus / p.Pheat : Infinity,
-    tripleProduct: n * TkeV * p.tauE, rate,
+    tripleProduct: n * TkeV * tauE, rate, tauE,
+    residual: Math.abs(p.Pheat + Palpha - Ploss - Pbrem) / Math.max(p.Pheat + Palpha, 0.5),
   };
 }
 
@@ -61,7 +72,7 @@ export function step(TkeV: number, p: Params, dt: number): number {
     return dWdt / (3 * n * KEV_J * p.volume);
   };
   const k1 = f(TkeV), k2 = f(TkeV + (dt / 2) * k1), k3 = f(TkeV + (dt / 2) * k2), k4 = f(TkeV + dt * k3);
-  return Math.min(Math.max(TkeV + (dt / 6) * (k1 + 2 * k2 + 2 * k3 + k4), 0.05), 200);
+  return Math.min(Math.max(TkeV + (dt / 6) * (k1 + 2 * k2 + 2 * k3 + k4), 0.2), 100);
 }
 
 /** Lawson ignition threshold n·T·τE for D-T (~3e21 keV·s/m^3). */
