@@ -142,7 +142,7 @@ export function runCycle(cycle: number, bots: Bot[], factors: HiveFactors, prevB
     const top = g.map((x, i) => [Math.abs(x), i, x] as const).sort((a, b) => b[0] - a[0])[0];
     if (!top) continue;
     msgs.push({ from_name: `Analysts-${c}`, from_role: "analyst", colony: Number(c), kind: "gradient",
-      content: `${top[2] > 0 ? "Increase" : "Decrease"} ${LABELS[VARS[top[1]]!]} — strongest local gradient (${top[2].toFixed(2)} score per unit).` });
+      content: `${top[2] > 0 ? "Increase" : "Decrease"} ${LABELS[VARS[top[1]] ?? "R"]} — strongest local gradient (${top[2].toFixed(2)} score per unit).` });
   }
 
   // 3) Managers: line search along the analyst gradient, then decide on spawning / retiring bots.
