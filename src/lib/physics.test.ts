@@ -13,6 +13,10 @@ describe("physics", () => {
     const s = derive(0, 15, DEFAULTS);
     expect(s.Palpha).toBeCloseTo(s.Pfus / 5);
   });
+  it("bremsstrahlung converts 10 keV to 10000 eV", () => {
+    const s = derive(0, 10, { ...DEFAULTS, volume: 1 });
+    expect(s.Pbrem).toBeCloseTo(0.535, 6);
+  });
   it("plasma cools without heating", () => {
     expect(step(5, { ...DEFAULTS, Pheat: 0 }, 0.1)).toBeLessThan(5);
   });

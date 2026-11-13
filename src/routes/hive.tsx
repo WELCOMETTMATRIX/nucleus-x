@@ -4,6 +4,8 @@ import { useState } from "react";
 import { LineChart, Line, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid } from "recharts";
 import { hiveQuery } from "@/lib/hive/queries";
 import { LABELS, VARS } from "@/lib/hive/model";
+import { Button } from "@/components/ui/button";
+import { discoveryReport } from "@/lib/hive/discoveries";
 
 export const Route = createFileRoute("/hive")({
   ssr: false,
@@ -36,11 +38,12 @@ function Card({ title, children, className = "" }: { title: string; children: Re
 
 function downloadAll(reports: Any[], state: Any) {
   const md = [`# NUCLEUS X Hive — full report`, `Generated ${new Date().toISOString()}`, `Cycles: ${state?.cycle}, total experiments: ${state?.total_experiments}`, "",
-    "## Discoveries", ...(state?.discoveries ?? []).map((d: Any) => `- Cycle ${d.cycle}: ${d.text}`), "",
+    "## Discoveries", ...(state?.discoveries ?? []).map(discoveryReport), "",
     "## Cycle reports", ...[...reports].reverse().map((r) => `### ${r.title}\n${r.body}\n`)].join("\n");
   const a = document.createElement("a");
   a.href = URL.createObjectURL(new Blob([md], { type: "text/markdown" }));
   a.download = `hive-report-cycle-${state?.cycle}.md`; a.click();
+  URL.revokeObjectURL(a.href);
 }
 
 function Hive() {
@@ -63,9 +66,9 @@ function Hive() {
         <div className="flex items-center gap-3 font-mono text-xs">
           <span className={`flex items-center gap-2 ${live ? "text-primary" : "text-muted-foreground"}`}>
             <span className={`h-2 w-2 rounded-full ${live ? "animate-pulse bg-primary" : "bg-muted-foreground"}`} />
-            {live ? `Live · last cycle ${lastRun}s ago` : state?.status === "paused" ? "Paused" : "Waiting for next cycle"}
+            {live ? `Live · last cycle ${lastRun}s ago` : state?.status === "paused" ? "Paused" : "Scheduler offline"}
           </span>
-          <button onClick={() => downloadAll(reports, state)} className="rounded border border-border px-3 py-1.5 hover:border-primary">Download full report</button>
+          <Button variant="outline" size="sm" onClick={() => downloadAll(reports, state)}>Download full report</Button>
           <Link to="/" className="rounded border border-border px-3 py-1.5 hover:border-primary">3D lab</Link>
         </div>
       </header>
@@ -87,7 +90,7 @@ function Hive() {
               <div className="border-t border-border pt-3 grid grid-cols-2 gap-x-3 gap-y-1">
                 {[["Fusion gain Q", f(best.metrics.Q, 1)], ["Fusion power", `${f(best.metrics.Pfus, 0)} MW`], ["Temperature", `${f(best.metrics.TkeV, 1)} keV`], ["Confinement τE", `${f(best.metrics.tauE)} s`], ["Cost vs ITER", `${f(best.metrics.cost)}×`], ["βN (≤2.8)", f(best.metrics.betaN)], ["Greenwald", `${f(best.metrics.greenwald * 100, 0)}%`], ["q95 (≥2.5)", f(best.metrics.q95)], ["Coil field", `${f(best.metrics.coilB, 1)} T`], ["Score", f(best.score, 3)]].map(([k, v]) => (<div key={k} className="contents"><span className="text-muted-foreground">{k}</span><span className="text-right text-primary">{v}</span></div>))}
               </div>
-              {best.metrics.ignited && <p className="text-primary">Self-sustaining burn (ignited) within all modeled limits.</p>}
+              <p className="text-muted-foreground">Model {best.metrics.modelVersion ?? "1 (legacy)"} · High Q does not establish ignition or net electrical gain.</p>
               <p className="text-muted-foreground">Magnets: {state?.factors?.hts ? "high-temperature superconductors (unlocked by the hive)" : "low-temperature superconductors"}</p>
             </div>
           ) : <p className="text-sm text-muted-foreground">The first cycle starts within a minute.</p>}
@@ -116,7 +119,7 @@ function Hive() {
 
         <Card title="Discoveries">
           <ul className="max-h-72 space-y-2 overflow-y-auto text-xs">
-            {[...(state?.discoveries ?? [])].reverse().map((d: Any, i: number) => (<li key={i} className="border-l-2 border-primary pl-2"><span className="font-mono text-muted-foreground">#{d.cycle}</span> {d.text}</li>))}
+            {[...(state?.discoveries ?? [])].reverse().map((d: Any, i: number) => (<li key={i} className="border-l-2 border-primary pl-2"><details><summary className="cursor-pointer"><span className="font-mono text-muted-foreground">#{d.cycle}</span> {d.text}</summary><pre className="mt-2 whitespace-pre-wrap font-mono text-[11px] leading-relaxed text-muted-foreground">{discoveryReport(d)}</pre></details></li>))}
             {!state?.discoveries?.length && <li className="text-muted-foreground">None yet.</li>}
           </ul>
         </Card>
@@ -138,9 +141,9 @@ function Hive() {
           <ul className="divide-y divide-border">
             {reports.map((r: Any) => (
               <li key={r.cycle}>
-                <button onClick={() => setOpen(open === r.cycle ? null : r.cycle)} className="flex w-full justify-between py-2 text-left text-sm hover:text-primary">
+                <Button variant="ghost" onClick={() => setOpen(open === r.cycle ? null : r.cycle)} className="flex h-auto w-full justify-between gap-3 whitespace-normal py-2 text-left text-sm hover:text-primary">
                   <span>{r.title}</span><span className="font-mono text-xs text-muted-foreground">{new Date(r.created_at).toLocaleTimeString()}</span>
-                </button>
+                </Button>
                 {open === r.cycle && <pre className="mb-3 whitespace-pre-wrap rounded bg-muted p-3 font-mono text-[11px] leading-relaxed">{r.body}</pre>}
               </li>
             ))}
