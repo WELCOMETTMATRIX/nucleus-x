@@ -4,6 +4,9 @@ import { useState } from "react";
 import { LineChart, Line, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid } from "recharts";
 import { hiveQuery } from "@/lib/hive/queries";
 import { LABELS, VARS } from "@/lib/hive/model";
+import { Button } from "@/components/ui/button";
+import { discoveryReport } from "@/lib/hive/discoveries";
+import { supabase } from "@/integrations/supabase/client";
 
 export const Route = createFileRoute("/hive")({
   ssr: false,
@@ -34,19 +37,29 @@ function Card({ title, children, className = "" }: { title: string; children: Re
   );
 }
 
-function downloadAll(reports: Any[], state: Any) {
+async function downloadAll(state: Any) {
+  const reports: Any[] = [];
+  for (let from = 0; ; from += 500) {
+    const { data, error } = await supabase.from("hive_reports").select("cycle,title,body,data").lte("cycle", state?.cycle ?? 0).order("cycle", { ascending: false }).range(from, from + 499);
+    if (error) throw error;
+    reports.push(...data);
+    if (data.length < 500) break;
+  }
   const md = [`# NUCLEUS X Hive — full report`, `Generated ${new Date().toISOString()}`, `Cycles: ${state?.cycle}, total experiments: ${state?.total_experiments}`, "",
-    "## Discoveries", ...(state?.discoveries ?? []).map((d: Any) => `- Cycle ${d.cycle}: ${d.text}`), "",
-    "## Cycle reports", ...[...reports].reverse().map((r) => `### ${r.title}\n${r.body}\n`)].join("\n");
+    "## Discoveries", ...(state?.discoveries ?? []).map(discoveryReport), "",
+    "## Cycle reports", ...[...reports].reverse().map((r) => `### ${r.title}\n${r.data?.modelVersion === 2 ? "" : "Legacy model: superseded radiation calculation; ignition claims are not valid.\n"}${r.body}\n`)].join("\n");
   const a = document.createElement("a");
   a.href = URL.createObjectURL(new Blob([md], { type: "text/markdown" }));
   a.download = `hive-report-cycle-${state?.cycle}.md`; a.click();
+  URL.revokeObjectURL(a.href);
 }
 
 function Hive() {
   const { data } = useSuspenseQuery(hiveQuery);
   const { state, reports, messages, top, roles } = data as Any;
   const [open, setOpen] = useState<number | null>(null);
+  const [downloading, setDownloading] = useState(false);
+  const [downloadError, setDownloadError] = useState("");
   const best = state?.best;
   const total = roles.worker + roles.scout + roles.analyst + roles.manager;
   const chart = [...reports].reverse().map((r: Any) => ({ cycle: r.cycle, best: r.data?.best?.score, mean: r.data?.stats?.meanScore, Q: Math.min(r.data?.best?.metrics?.Q ?? 0, 100) }));
@@ -63,13 +76,14 @@ function Hive() {
         <div className="flex items-center gap-3 font-mono text-xs">
           <span className={`flex items-center gap-2 ${live ? "text-primary" : "text-muted-foreground"}`}>
             <span className={`h-2 w-2 rounded-full ${live ? "animate-pulse bg-primary" : "bg-muted-foreground"}`} />
-            {live ? `Live · last cycle ${lastRun}s ago` : state?.status === "paused" ? "Paused" : "Waiting for next cycle"}
+            {live ? `Live · last cycle ${lastRun}s ago` : state?.status === "paused" ? "Paused" : "Scheduler offline"}
           </span>
-          <button onClick={() => downloadAll(reports, state)} className="rounded border border-border px-3 py-1.5 hover:border-primary">Download full report</button>
+          <Button variant="outline" size="sm" disabled={downloading} onClick={async () => { setDownloading(true); setDownloadError(""); try { await downloadAll(state); } catch { setDownloadError("Report download failed. Please try again."); } finally { setDownloading(false); } }}>Download full report</Button>
           <Link to="/" className="rounded border border-border px-3 py-1.5 hover:border-primary">3D lab</Link>
         </div>
       </header>
       {state?.last_error && <p className="mb-4 rounded border border-destructive p-2 text-xs text-destructive">Last cycle problem: {state.last_error}</p>}
+      {downloadError && <p role="alert" className="mb-4 text-xs text-destructive">{downloadError}</p>}
 
       <div className="mb-4 grid grid-cols-2 gap-3 font-mono md:grid-cols-6">
         {[["Cycles", state?.cycle ?? 0], ["Experiments", Number(state?.total_experiments ?? 0).toLocaleString()], ["Active bots", total], ["Workers / scouts", `${roles.worker} / ${roles.scout}`], ["Analysts", roles.analyst], ["Managers", roles.manager]].map(([k, v]) => (
@@ -87,7 +101,7 @@ function Hive() {
               <div className="border-t border-border pt-3 grid grid-cols-2 gap-x-3 gap-y-1">
                 {[["Fusion gain Q", f(best.metrics.Q, 1)], ["Fusion power", `${f(best.metrics.Pfus, 0)} MW`], ["Temperature", `${f(best.metrics.TkeV, 1)} keV`], ["Confinement τE", `${f(best.metrics.tauE)} s`], ["Cost vs ITER", `${f(best.metrics.cost)}×`], ["βN (≤2.8)", f(best.metrics.betaN)], ["Greenwald", `${f(best.metrics.greenwald * 100, 0)}%`], ["q95 (≥2.5)", f(best.metrics.q95)], ["Coil field", `${f(best.metrics.coilB, 1)} T`], ["Score", f(best.score, 3)]].map(([k, v]) => (<div key={k} className="contents"><span className="text-muted-foreground">{k}</span><span className="text-right text-primary">{v}</span></div>))}
               </div>
-              {best.metrics.ignited && <p className="text-primary">Self-sustaining burn (ignited) within all modeled limits.</p>}
+              <p className="text-muted-foreground">Model {best.metrics.modelVersion ?? "1 (legacy)"} · High Q does not establish ignition or net electrical gain.</p>
               <p className="text-muted-foreground">Magnets: {state?.factors?.hts ? "high-temperature superconductors (unlocked by the hive)" : "low-temperature superconductors"}</p>
             </div>
           ) : <p className="text-sm text-muted-foreground">The first cycle starts within a minute.</p>}
@@ -116,7 +130,7 @@ function Hive() {
 
         <Card title="Discoveries">
           <ul className="max-h-72 space-y-2 overflow-y-auto text-xs">
-            {[...(state?.discoveries ?? [])].reverse().map((d: Any, i: number) => (<li key={i} className="border-l-2 border-primary pl-2"><span className="font-mono text-muted-foreground">#{d.cycle}</span> {d.text}</li>))}
+            {[...(state?.discoveries ?? [])].reverse().map((d: Any, i: number) => (<li key={i} className="border-l-2 border-primary pl-2"><details><summary className="cursor-pointer"><span className="font-mono text-muted-foreground">#{d.cycle}</span> {d.text}</summary><pre className="mt-2 whitespace-pre-wrap font-mono text-[11px] leading-relaxed text-muted-foreground">{discoveryReport(d)}</pre></details></li>))}
             {!state?.discoveries?.length && <li className="text-muted-foreground">None yet.</li>}
           </ul>
         </Card>
@@ -138,10 +152,10 @@ function Hive() {
           <ul className="divide-y divide-border">
             {reports.map((r: Any) => (
               <li key={r.cycle}>
-                <button onClick={() => setOpen(open === r.cycle ? null : r.cycle)} className="flex w-full justify-between py-2 text-left text-sm hover:text-primary">
+                <Button variant="ghost" onClick={() => setOpen(open === r.cycle ? null : r.cycle)} className="flex h-auto w-full justify-between gap-3 whitespace-normal py-2 text-left text-sm hover:text-primary">
                   <span>{r.title}</span><span className="font-mono text-xs text-muted-foreground">{new Date(r.created_at).toLocaleTimeString()}</span>
-                </button>
-                {open === r.cycle && <pre className="mb-3 whitespace-pre-wrap rounded bg-muted p-3 font-mono text-[11px] leading-relaxed">{r.body}</pre>}
+                </Button>
+                {open === r.cycle && <div>{r.data?.modelVersion !== 2 && <p className="mb-2 text-xs text-destructive">Legacy model — superseded radiation calculation; ignition claims are not valid.</p>}<pre className="mb-3 whitespace-pre-wrap rounded bg-muted p-3 font-mono text-[11px] leading-relaxed">{r.body}</pre></div>}
               </li>
             ))}
           </ul>

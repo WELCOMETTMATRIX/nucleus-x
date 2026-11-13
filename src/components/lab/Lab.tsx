@@ -1,27 +1,13 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { LineChart, Line, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid } from "recharts";
-import { Slider } from "@/components/ui/slider";
+import { useQuery } from "@tanstack/react-query";
+import { hiveQuery } from "@/lib/hive/queries";
+import { evaluate, ITER_LIKE, labParams, LABELS, VARS, MODEL_VERSION, BASE_TECH, HTS_TECH, type Design } from "@/lib/hive/model";
 import { Switch } from "@/components/ui/switch";
 import { Button } from "@/components/ui/button";
 import { Reactor, type SceneState } from "./Reactor";
-import { DEFAULTS, derive, step, IGNITION_TRIPLE, KELVIN_PER_KEV, type Params, type Snapshot } from "@/lib/physics";
+import { derive, step, IGNITION_TRIPLE, KELVIN_PER_KEV, type Snapshot } from "@/lib/physics";
 import { askAgent } from "@/lib/ai.functions";
-
-const PRESETS: Record<string, Partial<Params>> = {
-  "ITER baseline": { TkeV: 10, n20: 1.0, B: 5.3, tauE: 3.7, Pheat: 50, volume: 830 },
-  "JET 1997": { TkeV: 8, n20: 0.4, B: 3.8, tauE: 0.9, Pheat: 25, volume: 90 },
-  "Ignition attempt": { TkeV: 15, n20: 1.5, B: 6, tauE: 5, Pheat: 30, volume: 830 },
-};
-
-const CTRL: { key: keyof Params; label: string; min: number; max: number; step: number; unit: string }[] = [
-  { key: "TkeV", label: "Initial ion temperature", min: 1, max: 60, step: 0.5, unit: "keV" },
-  { key: "n20", label: "Plasma density", min: 0.1, max: 3, step: 0.05, unit: "×10²⁰ m⁻³" },
-  { key: "B", label: "Toroidal field", min: 1, max: 12, step: 0.1, unit: "T" },
-  { key: "tauE", label: "Confinement time τE", min: 0.1, max: 10, step: 0.1, unit: "s" },
-  { key: "Pheat", label: "External heating", min: 0, max: 150, step: 1, unit: "MW" },
-  { key: "volume", label: "Plasma volume", min: 10, max: 1500, step: 10, unit: "m³" },
-  { key: "duration", label: "Simulation duration", min: 2, max: 60, step: 1, unit: "s" },
-];
 
 const AGENTS = [
   ["plasma", "Plasma AI"], ["fusion", "Fusion AI"], ["magnetic", "Magnetic AI"],
@@ -34,26 +20,41 @@ type Msg = { role: "user" | "assistant"; content: string };
 type Run = { id: number; label: string; peakQ: number; peakT: number; peakPfus: number };
 
 export function Lab() {
-  const [p, setP] = useState<Params>(DEFAULTS);
-  const [qm, setQm] = useState(1);
+  const hive = useQuery(hiveQuery);
+  const state = hive.data?.state;
+  const candidate = state?.best as unknown as { design?: Design; metrics?: { modelVersion?: number } } | null;
+  const design = candidate?.design ?? ITER_LIKE;
+  const designKey = JSON.stringify(design);
+  const p = useMemo(() => labParams(design), [designKey]);
+  const metrics = useMemo(() => evaluate(design, (state?.factors as { hts?: boolean } | null)?.hts ? HTS_TECH : BASE_TECH), [designKey, state?.factors]);
+  const qm = 1;
+  const age = state?.last_run_at ? (Date.now() - new Date(state.last_run_at).getTime()) / 1000 : Infinity;
+  const live = age < 150 && state?.status === "running";
+  const latest = hive.data?.reports[0];
   const [showField, setShowField] = useState(true);
   const running = true; // experiments run automatically and restart forever — no human start button
-  const [data, setData] = useState<Snapshot[]>([derive(0, DEFAULTS.TkeV, DEFAULTS)]);
+  const [data, setData] = useState<Snapshot[]>([derive(0, p.TkeV, p)]);
   const [runs, setRuns] = useState<Run[]>([]);
   const scene = useRef<SceneState>({ TkeV: p.TkeV, B: p.B, qm, n20: p.n20, showField });
   const sim = useRef({ t: 0, T: p.TkeV, peakQ: 0, peakT: 0, peakP: 0 });
 
-  useEffect(() => { Object.assign(scene.current, { B: p.B, qm, n20: p.n20, showField }); }, [p, qm, showField]);
+  useEffect(() => {
+    Object.assign(scene.current, { B: p.B, qm, n20: p.n20 });
+    sim.current = { t: 0, T: p.TkeV, peakQ: 0, peakT: 0, peakP: 0 };
+    scene.current.TkeV = p.TkeV;
+    setData([derive(0, p.TkeV, p)]);
+  }, [p, qm]);
+  useEffect(() => { scene.current.showField = showField; }, [showField]);
 
   const reset = (np = p) => { sim.current = { t: 0, T: np.TkeV, peakQ: 0, peakT: 0, peakP: 0 }; scene.current.TkeV = np.TkeV; setData([derive(0, np.TkeV, np)]); };
 
   useEffect(() => {
     if (!running) return;
-    const DT = 0.02; // s, fixed timestep
+    const DT = 0.05; // same fixed timestep as the hive
     const id = setInterval(() => {
       const s = sim.current;
       const batch: Snapshot[] = [];
-      for (let k = 0; k < 5; k++) { s.T = step(s.T, p, DT); s.t += DT; }
+      for (let k = 0; k < 2; k++) { s.T = step(s.T, p, DT); s.t += DT; }
       const snap = derive(s.t, s.T, p);
       batch.push(snap);
       s.peakQ = Math.max(s.peakQ, snap.Q); s.peakT = Math.max(s.peakT, snap.TkeV); s.peakP = Math.max(s.peakP, snap.Pfus);
@@ -61,7 +62,7 @@ export function Lab() {
       setData((d) => [...d, ...batch]);
       if (s.t >= p.duration) {
         const done = { peakQ: s.peakQ, peakT: s.peakT, peakPfus: s.peakP };
-        setRuns((r) => [{ id: Date.now(), label: `Auto run ${r.length + 1} · ${p.B}T · τE ${p.tauE}s`, ...done }, ...r].slice(0, 8));
+        setRuns((r) => [{ id: Date.now(), label: `Replay · cycle ${state?.cycle ?? 0}`, ...done }, ...r].slice(0, 8));
         reset();
       }
     }, 50);
@@ -69,7 +70,7 @@ export function Lab() {
   }, [running, p]);
 
   const cur = data[data.length - 1] ?? derive(0, p.TkeV, p);
-  const update = (k: keyof Params, v: number) => { const np = { ...p, [k]: v }; setP(np); reset(np); };
+
 
   // AI
   const [agent, setAgent] = useState<string>("physics");
@@ -89,42 +90,39 @@ export function Lab() {
   const ignition = cur.tripleProduct / IGNITION_TRIPLE;
 
   return (
-    <div className="relative h-screen w-full overflow-hidden bg-background text-foreground">
-      <Reactor state={scene} />
+    <div className="lab-shell relative h-screen w-full overflow-hidden bg-background text-foreground">
+      <Reactor state={scene} aspectRatio={design.A} elongation={design.kappa} />
 
-      <header className="pointer-events-none absolute inset-x-0 top-0 flex items-start justify-between p-5">
+      <header className="lab-header pointer-events-none absolute inset-x-0 top-0 flex items-start justify-between p-5">
         <div>
           <h1 className="font-display text-2xl tracking-tight">NUCLEUS<span className="text-primary"> X</span></h1>
           <p className="font-mono text-[11px] uppercase tracking-widest text-muted-foreground">Tokamak fusion laboratory · educational model</p>
         </div>
         <div className="pointer-events-auto flex gap-2 font-mono text-xs">
           <a href="/hive" className="rounded border border-primary bg-card/70 px-3 py-1.5 text-primary backdrop-blur">Hive engine →</a>
-          {Object.keys(PRESETS).map((k) => (
-            <button key={k} onClick={() => { const np = { ...p, ...PRESETS[k] } as Params; setP(np); reset(np); }} className="rounded border border-border bg-card/70 px-3 py-1.5 backdrop-blur hover:border-primary">{k}</button>
-          ))}
+
         </div>
       </header>
 
       {/* Controls */}
-      <aside className="absolute left-5 top-24 bottom-5 w-72 overflow-y-auto rounded-lg border border-border bg-card/75 p-4 backdrop-blur-md">
-        <h2 className="mb-3 font-mono text-[11px] uppercase tracking-widest text-muted-foreground">Parameters</h2>
-        <div className="space-y-4">
-          {CTRL.map((c) => (
-            <div key={c.key}>
-              <div className="mb-1.5 flex justify-between text-xs"><span>{c.label}</span><span className="font-mono text-primary">{p[c.key]} {c.unit}</span></div>
-              <Slider min={c.min} max={c.max} step={c.step} value={[p[c.key]]} onValueChange={([v]) => update(c.key, v ?? p[c.key])} />
-            </div>
-          ))}
-          <div>
-            <div className="mb-1.5 flex justify-between text-xs"><span>Ion charge/mass (gyro view)</span><span className="font-mono text-primary">{qm.toFixed(1)}×</span></div>
-            <Slider min={0.2} max={4} step={0.1} value={[qm]} onValueChange={([v]) => setQm(v ?? 1)} />
-          </div>
-          <label className="flex items-center justify-between text-xs">Magnetic field lines <Switch checked={showField} onCheckedChange={setShowField} /></label>
-          <p className="flex items-center gap-2 pt-1 font-mono text-[11px] text-primary"><span className="h-2 w-2 animate-pulse rounded-full bg-primary" />Experiments run automatically, nonstop</p>
+      <aside className="lab-parameters absolute left-5 top-24 bottom-5 w-72 overflow-y-auto rounded-lg border border-border bg-card/75 p-4 backdrop-blur-md">
+        <h2 className="mb-3 font-mono text-[11px] uppercase tracking-widest text-muted-foreground">Hive-managed parameters</h2>
+        <p className={`mb-3 text-xs ${live ? "text-primary" : "text-destructive"}`}>{live ? `Live · cycle ${state?.cycle}` : "Scheduler offline · last saved design"}</p>
+        {candidate?.metrics?.modelVersion !== MODEL_VERSION && <p className="mb-3 text-xs text-muted-foreground">Saved design recalculated with corrected model v2. Awaiting a new hive cycle.</p>}
+        <dl className="space-y-2 text-xs">
+          {VARS.map(v => <div key={v} className="flex justify-between gap-3"><dt className="text-muted-foreground">{LABELS[v]}</dt><dd className="font-mono text-primary">{fmt(design[v])}</dd></div>)}
+          <div className="flex justify-between"><dt>Confinement τE</dt><dd className="font-mono">{fmt(cur.tauE)} s</dd></div>
+          <div className="flex justify-between"><dt>Volume</dt><dd className="font-mono">{fmt(p.volume, 0)} m³</dd></div>
+        </dl>
+        <div className="mt-4 border-t border-border pt-3 text-xs">
+          <p className={metrics.converged ? "text-primary" : "text-destructive"}>40 s power balance: {metrics.converged ? "converged" : "not converged"} · {fmt(metrics.residual * 100)}%</p>
+          <p className="mt-2 text-muted-foreground">{metrics.violations.length ? metrics.violations.join(" · ") : "Within all modeled constraints"}</p>
+          <label className="mt-3 flex items-center justify-between">Magnetic field lines <Switch checked={showField} onCheckedChange={setShowField} /></label>
         </div>
+        {latest && <details className="mt-4 border-t border-border pt-3 text-xs"><summary className="cursor-pointer text-primary">Latest hive report · cycle {latest.cycle}</summary><p className="mt-2 whitespace-pre-wrap leading-relaxed text-muted-foreground">{latest.body}</p></details>}
         {runs.length > 0 && (
           <div className="mt-5">
-            <h2 className="mb-2 font-mono text-[11px] uppercase tracking-widest text-muted-foreground">Experiment history</h2>
+            <h2 className="mb-2 font-mono text-[11px] uppercase tracking-widest text-muted-foreground">Local physics replays</h2>
             <div className="space-y-1.5 font-mono text-[11px]">
               {runs.map((r) => (<div key={r.id} className="rounded border border-border p-2"><div className="text-foreground">{r.label}</div><div className="text-muted-foreground">Q {fmt(r.peakQ)} · T {fmt(r.peakT, 1)} keV · {fmt(r.peakPfus, 0)} MW</div></div>))}
             </div>
@@ -133,7 +131,7 @@ export function Lab() {
       </aside>
 
       {/* Dashboard */}
-      <section className="absolute right-5 top-24 w-[380px] space-y-3">
+      <section className="lab-dashboard absolute right-5 top-24 w-[380px] space-y-3">
         <div className="grid grid-cols-3 gap-2 font-mono">
           {[
             ["Temperature", `${fmt(cur.TkeV * KELVIN_PER_KEV / 1e6, 0)} MK`],
@@ -152,7 +150,7 @@ export function Lab() {
         <div className="rounded-md border border-border bg-card/75 p-3 backdrop-blur-md">
           <div className="mb-1 flex justify-between font-mono text-[10px] uppercase tracking-wider text-muted-foreground"><span>Lawson nTτ vs ignition</span><span className={ignition >= 1 ? "text-primary" : ""}>{fmt(ignition * 100, 0)}%</span></div>
           <div className="h-1.5 overflow-hidden rounded bg-muted"><div className="h-full bg-primary transition-all" style={{ width: `${Math.min(ignition * 100, 100)}%` }} /></div>
-          {cur.beta > 0.05 && <p className="mt-2 text-[11px] text-destructive">β above ~5% — likely beyond the Troyon stability limit.</p>}
+          <p className="mt-2 text-[11px] text-muted-foreground">Lawson indicator only — not proof of ignition.</p>
         </div>
         <div className="h-44 rounded-md border border-border bg-card/75 p-2 backdrop-blur-md">
           <ResponsiveContainer>
@@ -170,17 +168,17 @@ export function Lab() {
         </div>
 
         {/* AI */}
-        <div className="flex h-[calc(100vh-30rem)] min-h-56 flex-col rounded-md border border-border bg-card/80 backdrop-blur-md">
+        <div className="lab-chat flex h-[calc(100vh-30rem)] min-h-56 flex-col rounded-md border border-border bg-card/80 backdrop-blur-md">
           <div className="flex flex-wrap gap-1 border-b border-border p-2">
             {AGENTS.map(([id, name]) => (
-              <button key={id} onClick={() => setAgent(id)} className={`rounded px-2 py-1 font-mono text-[10px] uppercase tracking-wider ${agent === id ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:text-foreground"}`}>{name}</button>
+              <Button variant="ghost" size="sm" key={id} onClick={() => setAgent(id)} className={`rounded px-2 py-1 font-mono text-[10px] uppercase tracking-wider ${agent === id ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:text-foreground"}`}>{name}</Button>
             ))}
           </div>
           <div className="flex-1 space-y-2 overflow-y-auto p-3 text-xs leading-relaxed">
             {msgs.length === 0 && (
               <div className="space-y-1.5">
                 {["Explain what's happening in my plasma right now", "How can I reach ignition with these settings?", "Compare my last runs"].map((s) => (
-                  <button key={s} onClick={() => ask(s)} className="block w-full rounded border border-border p-2 text-left text-muted-foreground hover:border-primary hover:text-foreground">{s}</button>
+                  <Button variant="outline" key={s} onClick={() => ask(s)} className="block w-full rounded border border-border p-2 text-left text-muted-foreground hover:border-primary hover:text-foreground">{s}</Button>
                 ))}
               </div>
             )}
@@ -194,7 +192,7 @@ export function Lab() {
         </div>
       </section>
 
-      <p className="pointer-events-none absolute bottom-3 left-1/2 -translate-x-1/2 font-mono text-[10px] text-muted-foreground">Drag to orbit · scroll to zoom · 0-D model with Bosch-Hale D-T reactivity — not an engineering reactor code</p>
+      <p className="lab-footer pointer-events-none absolute bottom-3 left-1/2 -translate-x-1/2 font-mono text-[10px] text-muted-foreground">Drag to orbit · scroll to zoom · 0-D model with Bosch-Hale D-T reactivity — not an engineering reactor code</p>
     </div>
   );
 }

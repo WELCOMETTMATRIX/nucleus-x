@@ -1,6 +1,6 @@
 // Server-only: one hive cycle against the database. Free to run — pure computation, no AI calls.
 import { supabaseAdmin } from "@/integrations/supabase/client.server";
-import { VARS, bounds, type Design } from "./model";
+import { VARS, bounds, MODEL_VERSION, type Design } from "./model";
 import { buildReport, defaultFactors, runCycle, seedPopulation, techOf, type Bot, type HiveFactors } from "./engine";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -35,9 +35,11 @@ export async function runHiveCycle(trigger: string) {
       bots = await loadBots();
     }
     const cycle = locked.cycle + 1;
-    const factors: HiveFactors = { ...defaultFactors(), ...(locked.factors ?? {}) };
+    const versionChanged = locked.best?.metrics?.modelVersion !== MODEL_VERSION;
+    const factors: HiveFactors = versionChanged ? defaultFactors() : { ...defaultFactors(), ...(locked.factors ?? {}) };
+    if (versionChanged) for (const bot of bots) { bot.best_score = -1e9; bot.best_pos = [...bot.pos]; bot.stagnation = 0; }
     const tech = techOf(factors);
-    const prevDesign: Design | undefined = locked.best?.design;
+    const prevDesign: Design | undefined = versionChanged ? undefined : locked.best?.design;
     const prevBest = prevDesign ? { score: locked.best.score as number, pos: VARS.map((v) => { const [lo, hi] = bounds(tech)[v]; return (prevDesign[v] - lo) / (hi - lo); }) } : null;
 
     const res = runCycle(cycle, bots, factors, prevBest, (Date.now() ^ (cycle * 2654435761)) >>> 0);
@@ -50,16 +52,16 @@ export async function runHiveCycle(trigger: string) {
       .map((e) => ({ cycle, bot_id: e.bot_id, bot_name: e.bot_name, colony: e.colony, params: e.params, metrics: e.metrics, score: e.score }));
     await db.from("hive_experiments").insert(top);
     if (res.messages.length) await db.from("hive_messages").insert(res.messages.slice(0, 40).map((m) => ({ ...m, cycle })));
-    const report = buildReport(cycle, res, locked.best?.score ?? null);
+    const report = buildReport(cycle, res, versionChanged ? null : locked.best?.score ?? null);
     await db.from("hive_reports").insert({ cycle, title: report.title, body: report.body, data: {
-      stats: res.stats, best: res.globalBest, spawned: res.spawned.length, retired: res.retired.length, sensitivity: res.factors.sensitivity, sigma: res.factors.sigma, hts: res.factors.hts, trigger,
+      discoveries: res.discoveries, modelVersion: MODEL_VERSION, stats: res.stats, best: res.globalBest, spawned: res.spawned.length, retired: res.retired.length, sensitivity: res.factors.sensitivity, sigma: res.factors.sigma, hts: res.factors.hts, trigger,
     } });
     await db.from("hive_experiments").delete().lt("cycle", cycle - 500);
     await db.from("hive_messages").delete().lt("cycle", cycle - 300);
 
     await db.from("hive_state").update({
       cycle, best: res.globalBest, factors: res.factors,
-      discoveries: [...(locked.discoveries ?? []), ...res.discoveries].slice(-200),
+      discoveries: [...(locked.discoveries ?? []), ...res.discoveries],
       total_experiments: Number(locked.total_experiments) + res.stats.experiments,
       last_run_at: new Date().toISOString(), last_error: null, lock_until: "epoch", updated_at: new Date().toISOString(),
     }).eq("id", 1);

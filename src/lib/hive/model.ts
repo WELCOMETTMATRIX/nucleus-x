@@ -1,5 +1,8 @@
 // Reactor design model used by the hive. Pure, deterministic physics — no AI calls.
-import { dtReactivity, KEV_J, MU0, E_FUS_J } from "../physics";
+import { derive, step, KEV_J, MU0, type Params } from "../physics";
+export { tauIPB98 } from "../physics";
+
+export const MODEL_VERSION = 2;
 
 export const VARS = ["R", "A", "kappa", "B", "Ip", "n20", "Pheat"] as const;
 export type Var = (typeof VARS)[number];
@@ -22,11 +25,15 @@ export interface Metrics {
   a: number; volume: number; TkeV: number; tauE: number; Pfus: number; Palpha: number; Pbrem: number;
   Q: number; betaN: number; greenwald: number; q95: number; coilB: number; cost: number;
   violations: string[]; penalty: number; score: number; ignited: boolean;
+  converged: boolean; residual: number; modelVersion: number;
 }
 
 /** IPB98(y,2) ITER H-mode confinement scaling (s). P in MW, n in 1e19 m^-3. */
-export function tauIPB98(Ip: number, B: number, P: number, n19: number, R: number, eps: number, kappa: number) {
-  return 0.0562 * Ip ** 0.93 * B ** 0.15 * Math.max(P, 0.5) ** -0.69 * n19 ** 0.41 * 2.5 ** 0.19 * R ** 1.97 * eps ** 0.58 * kappa ** 0.78;
+export function labParams(d: Design): Params {
+  const a = d.R / d.A;
+  return { TkeV: 5, B: d.B, n20: d.n20, Pheat: d.Pheat, tauE: 1,
+    volume: 2 * Math.PI ** 2 * d.R * a * a * d.kappa, duration: 40,
+    geometry: { R: d.R, A: d.A, kappa: d.kappa, Ip: d.Ip } };
 }
 
 /** Time-dependent 0-D power balance with self-consistent confinement, integrated to (near) steady state. */
@@ -34,18 +41,14 @@ export function evaluate(d: Design, tech: Tech): Metrics {
   const a = d.R / d.A, eps = 1 / d.A;
   const volume = 2 * Math.PI ** 2 * d.R * a * a * d.kappa;
   const n = d.n20 * 1e20;
-  let T = 5, tauE = 1, Pfus = 0, Palpha = 0, Pbrem = 0;
+  const p = labParams(d);
+  let T = p.TkeV;
   const dt = 0.05;
   for (let i = 0; i < 800; i++) {
-    const sv = dtReactivity(T);
-    Pfus = ((n / 2) ** 2 * sv * E_FUS_J * volume) / 1e6;
-    Palpha = Pfus / 5;
-    Pbrem = (5.35e-37 * n * n * Math.sqrt(T) * volume) / 1e6;
-    tauE = tauIPB98(d.Ip, d.B, d.Pheat + Palpha - Pbrem, d.n20 * 10, d.R, eps, d.kappa);
-    const W = 3 * n * T * KEV_J * volume;
-    const dW = (d.Pheat + Palpha - Pbrem) * 1e6 - W / tauE;
-    T = Math.min(Math.max(T + (dW * dt) / (3 * n * KEV_J * volume), 0.5), 100);
+    T = step(T, p, dt);
   }
+  const { Pfus, Palpha, Pbrem, tauE, residual } = derive(40, T, p);
+  const converged = residual < 0.01 && T > 0.2 && T < 100;
   const Q = Pfus / d.Pheat;
   const pressure = 2 * n * T * KEV_J;
   const betaPct = (100 * pressure) / ((d.B * d.B) / (2 * MU0));
@@ -60,6 +63,7 @@ export function evaluate(d: Design, tech: Tech): Metrics {
 
   const violations: string[] = [];
   let penalty = 0;
+  if (!converged) { violations.push("Power balance not converged within 40 s"); penalty += 1 + residual; }
   const lim = (name: string, v: number, max: number) => { if (v > max) { violations.push(name); penalty += v / max - 1; } };
   lim("Troyon β limit", betaN, 2.8);
   lim("Greenwald density limit", greenwald, 1);
@@ -71,7 +75,9 @@ export function evaluate(d: Design, tech: Tech): Metrics {
   const cost = 0.45 * (volume / 830) ** 0.7 + 0.45 * magnet ** 0.6 * (tech.hts ? 1.25 : 1) + 0.1 * (d.Pheat / 50);
   const Qc = Math.min(Q, 100);
   const score = 10 * Math.log10(1 + Qc) - 3 * cost - (penalty > 0 ? 5 + 25 * penalty : 0);
-  return { a, volume, TkeV: T, tauE, Pfus, Palpha, Pbrem, Q, betaN, greenwald, q95, coilB, cost, violations, penalty, score, ignited: Q >= 50 && penalty === 0 };
+  // Q>=50 is high gain, not proof of ignition: this simulation retains external heating.
+  return { a, volume, TkeV: T, tauE, Pfus, Palpha, Pbrem, Q, betaN, greenwald, q95, coilB, cost, violations, penalty, score, ignited: false,
+    converged, residual, modelVersion: MODEL_VERSION };
 }
 
 export const ITER_LIKE: Design = { R: 6.2, A: 3.1, kappa: 1.7, B: 5.3, Ip: 15, n20: 1.0, Pheat: 50 };
