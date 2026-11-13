@@ -17,7 +17,7 @@ export interface HiveFactors {
 }
 export interface Experiment { bot_id: string; bot_name: string; colony: number; params: Design; metrics: Metrics; score: number }
 export interface Message { from_name: string; from_role: string; colony: number | null; kind: string; content: string }
-export interface Discovery { cycle: number; text: string }
+export interface Discovery { cycle: number; text: string; kind?: string; evidence?: string; method?: string; limitations?: string }
 
 export const COLONIES = 10;
 export const MAX_BOTS = 10000; // safety ceiling so one minute's run always finishes
@@ -71,7 +71,7 @@ function pearson(xs: number[], ys: number[]) {
   const n = xs.length; if (n < 3) return 0;
   const mx = xs.reduce((a, b) => a + b, 0) / n, my = ys.reduce((a, b) => a + b, 0) / n;
   let sxy = 0, sxx = 0, syy = 0;
-  for (let i = 0; i < n; i++) { const dx = xs[i]! - mx, dy = ys[i]! - my; sxy += dx * dy; sxx += dx * dx; syy += dy * dy; }
+  for (let i = 0; i < n; i++) { const dx = (xs[i] ?? 0) - mx, dy = (ys[i] ?? 0) - my; sxy += dx * dy; sxx += dx * dx; syy += dy * dy; }
   return sxx && syy ? sxy / Math.sqrt(sxx * syy) : 0;
 }
 
@@ -85,11 +85,15 @@ export interface CycleResult {
 export function runCycle(cycle: number, bots: Bot[], factors: HiveFactors, prevBest: { score: number; pos: number[] } | null, seed: number): CycleResult {
   const r = rng(seed);
   const f: HiveFactors = JSON.parse(JSON.stringify(factors));
-  let tech = techOf(f);
+  const tech = techOf(f);
   const exps: Experiment[] = [];
   const msgs: Message[] = [];
   const discoveries: Discovery[] = [];
-  let gBest = prevBest ? { ...prevBest } : { score: -1e9, pos: VARS.map(() => 0.5) };
+  const previous = prevBest ? evaluate(decode(prevBest.pos, tech), tech) : null;
+  let gBest = prevBest && previous ? { score: previous.score, pos: [...prevBest.pos] } : { score: -1e9, pos: VARS.map(() => 0.5) };
+  // Re-evaluate cached scores under the current physics and technology assumptions.
+  for (const bot of bots) bot.best_score = evaluate(decode(bot.best_pos, tech), tech).score;
+  for (const col of Object.values(f.colonyBest)) col.score = evaluate(decode(col.pos, tech), tech).score;
   const run = (bot: Bot, pos: number[]) => {
     const design = decode(pos, tech); const m = evaluate(design, tech);
     bot.experiments++;
@@ -108,11 +112,11 @@ export function runCycle(cycle: number, bots: Bot[], factors: HiveFactors, prevB
       pos = VARS.map(() => r()); bot.vel = VARS.map(() => 0);
     } else {
       bot.vel = bot.vel.map((v, i) => {
-        const nv = 0.6 * v + 1.4 * r() * (bot.best_pos[i]! - bot.pos[i]!) + 1.2 * r() * (col.pos[i]! - bot.pos[i]!)
-          + 0.6 * r() * (gBest.pos[i]! - bot.pos[i]!) + 0.5 * bias[i]! * f.sigma[i]! + gauss(r) * f.sigma[i]! * 0.5;
+        const nv = 0.6 * v + 1.4 * r() * ((bot.best_pos[i] ?? 0) - (bot.pos[i] ?? 0)) + 1.2 * r() * ((col.pos[i] ?? 0) - (bot.pos[i] ?? 0))
+          + 0.6 * r() * ((gBest.pos[i] ?? 0) - (bot.pos[i] ?? 0)) + 0.5 * (bias[i] ?? 0) * (f.sigma[i] ?? 0) + gauss(r) * (f.sigma[i] ?? 0) * 0.5;
         return Math.max(-0.25, Math.min(0.25, nv));
       });
-      pos = bot.pos.map((x, i) => clamp01(x + bot.vel[i]!));
+      pos = bot.pos.map((x, i) => clamp01(x + (bot.vel[i] ?? 0)));
     }
     bot.pos = pos;
     const s = run(bot, pos);
@@ -123,18 +127,20 @@ export function runCycle(cycle: number, bots: Bot[], factors: HiveFactors, prevB
   // 2) Analysts: finite-difference gradient probes around their colony's best (2 experiments each).
   const grads: Record<number, number[]> = {};
   bots.filter((b) => b.role === "analyst").forEach((bot, k) => {
-    const col = cb(bot.colony); const i = k % DIM; const h = Math.max(f.sigma[i]! * 0.5, 0.01);
-    const up = [...col.pos]; up[i] = clamp01(up[i]! + h);
-    const dn = [...col.pos]; dn[i] = clamp01(dn[i]! - h);
-    const g = (run(bot, up) - run(bot, dn)) / (2 * h);
+    const col = cb(bot.colony); const i = k % DIM; const h = Math.max((f.sigma[i] ?? 0) * 0.5, 0.01);
+    const up = [...col.pos]; up[i] = clamp01((up[i] ?? 0) + h);
+    const dn = [...col.pos]; dn[i] = clamp01((dn[i] ?? 0) - h);
+    const sUp = run(bot, up), sDown = run(bot, dn);
+    const g = (sUp - sDown) / Math.max((up[i] ?? 0) - (dn[i] ?? 0), 1e-9);
     (grads[bot.colony] ??= VARS.map(() => 0))[i] = g;
-    const sUp = exps[exps.length - 2]!.score;
+    if (sDown > col.score) { col.score = sDown; col.pos = dn; col.stagnation = -1; }
     if (sUp > col.score) { col.score = sUp; col.pos = up; col.stagnation = -1; }
   });
   for (const [c, g] of Object.entries(grads)) {
     const norm = Math.hypot(...g) || 1;
     f.colonyBias[c] = g.map((x) => x / norm);
-    const top = g.map((x, i) => [Math.abs(x), i, x] as const).sort((a, b) => b[0] - a[0])[0]!;
+    const top = g.map((x, i) => [Math.abs(x), i, x] as const).sort((a, b) => b[0] - a[0])[0];
+    if (!top) continue;
     msgs.push({ from_name: `Analysts-${c}`, from_role: "analyst", colony: Number(c), kind: "gradient",
       content: `${top[2] > 0 ? "Increase" : "Decrease"} ${LABELS[VARS[top[1]]!]} — strongest local gradient (${top[2].toFixed(2)} score per unit).` });
   }
@@ -147,7 +153,7 @@ export function runCycle(cycle: number, bots: Bot[], factors: HiveFactors, prevB
     const col = cb(c); const dir = f.colonyBias[c];
     if (dir) managers.forEach((m, j) => {
       const step = 0.02 * 2 ** j;
-      const p = col.pos.map((x, i) => clamp01(x + step * dir[i]!));
+      const p = col.pos.map((x, i) => clamp01(x + step * (dir[i] ?? 0)));
       const s = run(m, p);
       if (s > col.score) { col.score = s; col.pos = p; col.stagnation = -1; }
     });
@@ -160,7 +166,8 @@ export function runCycle(cycle: number, bots: Bot[], factors: HiveFactors, prevB
       msgs.push({ from_name: lead.name, from_role: "manager", colony: c, kind: "spawn", content: `Colony ${c} stalled ${col.stagnation} cycles — hired 10 scouts to explore new regions.` });
       col.stagnation = 0;
     } else if (col.stagnation < 0 + 1 && active + spawned.length + 5 <= MAX_BOTS && r() < 0.3) {
-      const best = colBots.reduce((a, b) => (b.best_score > a.best_score ? b : a), colBots[0]!);
+      if (!colBots[0]) continue;
+      const best = colBots.reduce((a, b) => (b.best_score > a.best_score ? b : a), colBots[0]);
       for (let i = 0; i < 5; i++) spawned.push(makeBot("worker", c, r, best.generation + 1, best));
       msgs.push({ from_name: lead.name, from_role: "manager", colony: c, kind: "clone", content: `Colony ${c} improved to ${col.score.toFixed(2)} — cloned 5 workers from top bot ${best.name}.` });
     }
@@ -176,10 +183,13 @@ export function runCycle(cycle: number, bots: Bot[], factors: HiveFactors, prevB
   VARS.forEach((v, i) => {
     const xs = exps.map((e) => e.params[v]);
     const c = pearson(xs, scores);
-    const prev = f.sensitivity[i]!;
+    const prev = (f.sensitivity[i] ?? 0);
     f.sensitivity[i] = 0.7 * prev + 0.3 * c;
-    if (Math.abs(f.sensitivity[i]!) > 0.35 && Math.abs(prev) <= 0.35)
-      discoveries.push({ cycle, text: `${LABELS[v]} is a dominant factor (correlation ${f.sensitivity[i]!.toFixed(2)} with design score).` });
+    if (Math.abs((f.sensitivity[i] ?? 0)) > 0.35 && Math.abs(prev) <= 0.35)
+      discoveries.push({ cycle, kind: "correlation", text: `${LABELS[v]} crossed the sensitivity threshold.`,
+        evidence: `Smoothed Pearson r=${(f.sensitivity[i] ?? 0).toFixed(3)}; raw r=${c.toFixed(3)} across ${exps.length} evaluated designs.`,
+        method: "Pearson correlation of parameter against penalized design score; 0.7 previous + 0.3 current.",
+        limitations: "Association is not causation. Constraint penalties and coupled parameters influence this statistic." });
   });
   const successRate = improvedBots / Math.max(1, bots.filter((b) => b.role === "worker" || b.role === "scout").length);
   f.sigma = f.sigma.map((s) => Math.min(0.3, Math.max(0.005, s * (successRate > 0.2 ? 1.1 : 0.92))));
@@ -190,13 +200,19 @@ export function runCycle(cycle: number, bots: Bot[], factors: HiveFactors, prevB
   if (!f.hts) {
     f.coilLimitHits = coilBound > topFeasible.length * 0.3 ? f.coilLimitHits + 1 : 0;
     if (f.coilLimitHits >= 3) {
-      f.hts = true; tech = HTS_TECH;
-      discoveries.push({ cycle, text: "Best designs keep hitting the 13 T low-temperature superconductor limit — hive adopted high-temperature (REBCO) magnets allowing 20 T at the coil." });
+      f.hts = true;
+      // Coordinates change when the field bound changes: preserve physical designs.
+      const remap = (pos: number[]) => { const d = decode(pos, tech); return VARS.map(v => { const [lo, hi] = bounds(HTS_TECH)[v]; return clamp01((d[v] - lo) / (hi - lo)); }); };
+      for (const bot of bots) { bot.pos = remap(bot.pos); bot.best_pos = remap(bot.best_pos); bot.vel = VARS.map(() => 0); }
+      for (const col of Object.values(f.colonyBest)) col.pos = remap(col.pos);
+      discoveries.push({ cycle, kind: "technology-scenario", text: "Next cycle will explore the REBCO magnet scenario.",
+        evidence: `${coilBound}/${topFeasible.length} leading feasible designs lie above 95% of the 13 T coil limit for three consecutive cycles.`,
+        method: "Compare a predefined 20 T REBCO coil limit with the 13 T baseline.", limitations: "This is an assumed technology scenario, not an invented material or validated engineering upgrade." });
       msgs.push({ from_name: "Hive", from_role: "manager", colony: null, kind: "tech", content: "Technology upgrade: HTS magnets unlocked for all colonies." });
     }
   }
 
-  let best = gBest.score > -1e9 ? { ...gBest, design: decode(gBest.pos, techOf(factors)), metrics: evaluate(decode(gBest.pos, techOf(factors)), techOf(factors)) } : null;
+  let best = gBest.score > -1e9 ? { ...gBest, design: decode(gBest.pos, tech), metrics: evaluate(decode(gBest.pos, tech), tech) } : null;
   for (const e of exps) if (e.score > (best?.score ?? -1e9)) {
     const bot = bots.find((b) => b.id === e.bot_id);
     const pos = VARS.map((v) => { const [lo, hi] = bounds(tech)[v]; return (e.params[v] - lo) / (hi - lo); });
@@ -204,6 +220,12 @@ export function runCycle(cycle: number, bots: Bot[], factors: HiveFactors, prevB
     if (prevBest && e.score > prevBest.score + 0.01) msgs.push({ from_name: bot?.name ?? "?", from_role: bot?.role ?? "worker", colony: e.colony, kind: "record", content: `New hive record: score ${e.score.toFixed(2)}, Q=${e.metrics.Q.toFixed(1)}, cost ${e.metrics.cost.toFixed(2)}× ITER.` });
     gBest = { score: e.score, pos };
   }
+  if (best && (!previous || best.score > previous.score + 0.01)) discoveries.push({
+    cycle, kind: "design-record", text: "New best design in the current model.",
+    evidence: `Score ${best.score.toFixed(4)}${previous ? ` versus ${previous.score.toFixed(4)}` : " (first baseline)"}; Q=${best.metrics.Q.toFixed(3)}, fusion=${best.metrics.Pfus.toFixed(2)} MW; power-balance residual=${(best.metrics.residual * 100).toFixed(3)}%; violations: ${best.metrics.violations.join(", ") || "none"}. Parameters: ${JSON.stringify(best.design)}.`,
+    method: "Particle-swarm search, paired finite-difference probes and manager line searches; 40 s RK4 integration.",
+    limitations: "0-D equal-temperature D-T model. No impurity transport, disruptions, exhaust, fuel depletion, blanket or electrical power model. High gain does not prove ignition." });
+  if (f.hts !== factors.hts && best) best.pos = VARS.map(v => { const [lo, hi] = bounds(techOf(f))[v]; return (best.design[v] - lo) / (hi - lo); });
   const byRole: Record<string, number> = {};
   for (const b of bots) byRole[b.role] = (byRole[b.role] ?? 0) + 1;
 
@@ -222,7 +244,9 @@ export function buildReport(cycle: number, res: CycleResult, prevBestScore: numb
     prevBestScore != null && b ? (b.score > prevBestScore + 1e-6 ? `Improvement: +${(b.score - prevBestScore).toFixed(3)} score this cycle.` : "No new record this cycle.") : "",
     `${s.improvedBots} bots beat their personal best. Mean score ${s.meanScore.toFixed(2)}, cycle best ${s.bestCycleScore.toFixed(2)}.`,
     res.spawned.length ? `Managers hired ${res.spawned.length} new bots${res.retired.length ? ` and retired ${res.retired.length}` : ""}.` : res.retired.length ? `Managers retired ${res.retired.length} bots.` : "",
-    ...res.discoveries.map((d) => `Discovery: ${d.text}`),
+    `Search steps next cycle: ${VARS.map((v, i) => `${v}=${(res.factors.sigma[i] ?? 0).toFixed(4)}`).join(", ")} (normalized units, adapted by personal-best success rate).`,
+    ...res.discoveries.map((d) => `\nDiscovery: ${d.text}\nEvidence: ${d.evidence ?? "Legacy record"}\nMethod: ${d.method ?? "Legacy record"}\nLimits: ${d.limitations ?? "Educational model only"}`),
+    "Model v2: Bosch-Hale reactivity; IPB98(y,2) confinement; bremsstrahlung with electron temperature in eV; convergence requires <1% power imbalance within 40 s. Equal ion/electron temperature, pure D-T. Not engineering validation; no proof of ignition or net electrical gain.",
   ].filter(Boolean);
   return { title: b ? `Cycle ${cycle} — best Q ${b.metrics.Q.toFixed(1)}, score ${b.score.toFixed(2)}` : `Cycle ${cycle}`, body: lines.join("\n") };
 }
