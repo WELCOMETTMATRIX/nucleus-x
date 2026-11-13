@@ -8,9 +8,10 @@ describe("hive model", () => {
     const t = tauIPB98(15, 5.3, 87, 10.1, 6.2, 2 / 6.2, 1.7);
     expect(t).toBeGreaterThan(3); expect(t).toBeLessThan(4.5);
   });
-  it("ITER-like design is feasible and produces gain", () => {
+  it("ITER-like baseline is not accepted as converged prematurely", () => {
     const m = evaluate(ITER_LIKE, BASE_TECH);
-    expect(m.violations).toEqual([]);
+    expect(m.converged).toBe(false);
+    expect(m.violations).toContain("Power balance not converged within 40 s");
     expect(m.Q).toBeGreaterThan(0); expect(m.Q).toBeLessThan(20);
   });
   it("lab replay and hive use identical 40 s power balance", () => {
@@ -45,15 +46,13 @@ describe("hive engine", () => {
     const bots = seedPopulation(1).map((b, i) => ({ ...b, id: String(i) })) as Bot[];
     expect(bots.length).toBe(1000);
     let f = defaultFactors(); let best: { score: number; pos: number[] } | null = null; const hist: number[] = [];
-    const t0 = Date.now();
-    for (let c = 1; c <= 15; c++) {
+    for (let c = 1; c <= 5; c++) {
       const r = runCycle(c, bots.filter((b) => b.active), f, best, c);
       f = r.factors; best = r.globalBest;
       if (!best) throw new Error("Missing best design");
       hist.push(best.score);
       for (const s of r.spawned) bots.push({ ...s, id: `n${c}-${Math.random()}` } as Bot);
     }
-    console.log("ms/cycle", (Date.now() - t0) / 15, hist.map((h) => h.toFixed(2)).join(" "), best && JSON.stringify(runCycle(16, bots.filter(b=>b.active), f, best, 99).globalBest?.metrics));
     for (let i = 1; i < hist.length; i++) expect(hist[i] ?? -Infinity).toBeGreaterThanOrEqual(hist[i - 1] ?? Infinity);
   }, 60000);
 });

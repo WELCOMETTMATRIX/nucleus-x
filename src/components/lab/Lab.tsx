@@ -6,7 +6,7 @@ import { evaluate, ITER_LIKE, labParams, LABELS, VARS, MODEL_VERSION, BASE_TECH,
 import { Switch } from "@/components/ui/switch";
 import { Button } from "@/components/ui/button";
 import { Reactor, type SceneState } from "./Reactor";
-import { DEFAULTS, derive, step, IGNITION_TRIPLE, KELVIN_PER_KEV, type Snapshot } from "@/lib/physics";
+import { derive, step, IGNITION_TRIPLE, KELVIN_PER_KEV, type Snapshot } from "@/lib/physics";
 import { askAgent } from "@/lib/ai.functions";
 
 const AGENTS = [
@@ -33,27 +33,28 @@ export function Lab() {
   const latest = hive.data?.reports[0];
   const [showField, setShowField] = useState(true);
   const running = true; // experiments run automatically and restart forever — no human start button
-  const [data, setData] = useState<Snapshot[]>([derive(0, DEFAULTS.TkeV, DEFAULTS)]);
+  const [data, setData] = useState<Snapshot[]>([derive(0, p.TkeV, p)]);
   const [runs, setRuns] = useState<Run[]>([]);
   const scene = useRef<SceneState>({ TkeV: p.TkeV, B: p.B, qm, n20: p.n20, showField });
   const sim = useRef({ t: 0, T: p.TkeV, peakQ: 0, peakT: 0, peakP: 0 });
 
   useEffect(() => {
-    Object.assign(scene.current, { B: p.B, qm, n20: p.n20, showField });
+    Object.assign(scene.current, { B: p.B, qm, n20: p.n20 });
     sim.current = { t: 0, T: p.TkeV, peakQ: 0, peakT: 0, peakP: 0 };
     scene.current.TkeV = p.TkeV;
     setData([derive(0, p.TkeV, p)]);
-  }, [p, qm, showField]);
+  }, [p, qm]);
+  useEffect(() => { scene.current.showField = showField; }, [showField]);
 
   const reset = (np = p) => { sim.current = { t: 0, T: np.TkeV, peakQ: 0, peakT: 0, peakP: 0 }; scene.current.TkeV = np.TkeV; setData([derive(0, np.TkeV, np)]); };
 
   useEffect(() => {
     if (!running) return;
-    const DT = 0.02; // s, fixed timestep
+    const DT = 0.05; // same fixed timestep as the hive
     const id = setInterval(() => {
       const s = sim.current;
       const batch: Snapshot[] = [];
-      for (let k = 0; k < 5; k++) { s.T = step(s.T, p, DT); s.t += DT; }
+      for (let k = 0; k < 2; k++) { s.T = step(s.T, p, DT); s.t += DT; }
       const snap = derive(s.t, s.T, p);
       batch.push(snap);
       s.peakQ = Math.max(s.peakQ, snap.Q); s.peakT = Math.max(s.peakT, snap.TkeV); s.peakP = Math.max(s.peakP, snap.Pfus);
