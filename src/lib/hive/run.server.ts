@@ -57,14 +57,14 @@ export async function runHiveCycle(trigger: string) {
     if (res.spawned.length) { const { error } = await db.from("hive_bots").insert(res.spawned); if (error) throw error; }
 
     const experimentRows = res.experiments.map((e, index) => ({ cycle, bot_id: e.bot_id, bot_name: e.bot_name, colony: e.colony, params: e.params,
-      metrics: { ...e.metrics, experimentId: `m${MODEL_VERSION}-c${cycle}-s${seed}-e${index}`, seed, timestepS: 0.05, durationS: 40, initialTkeV: 5 }, score: e.score }));
+      metrics: { ...e.metrics, specialistReview: e.review, experimentId: `m${MODEL_VERSION}-c${cycle}-s${seed}-e${index}`, seed, timestepS: 0.05, durationS: 40, initialTkeV: 5 }, score: e.score }));
     for (let i = 0; i < experimentRows.length; i += 250) await checked(db.from("hive_experiments").insert(experimentRows.slice(i, i + 250)));
     if (res.messages.length) await checked(db.from("hive_messages").insert(res.messages.map((m) => ({ ...m, cycle }))));
     const report = buildReport(cycle, res, versionChanged ? null : locked.best?.score ?? null);
     const scientific = res.globalBest ? auditDesign(res.globalBest.design, res.globalBest.metrics, tech) : null;
     const reportId = `m${MODEL_VERSION}-c${cycle}-s${seed}-best`;
     await checked(db.from("hive_reports").insert({ cycle, title: report.title, body: `${report.body}${scientific ? `\n\n${scientificReport(reportId, scientific, now.toISOString())}` : ""}`, data: {
-      scientific, reportId, replayInput: input, pareto: pareto(experimentRows).map(e => ({ params: e.params, metrics: e.metrics, score: e.score })),
+      scientific, collaboration: res.collaboration, reportId, replayInput: input, pareto: pareto(experimentRows).map(e => ({ params: e.params, metrics: e.metrics, score: e.score })),
       discoveries: res.discoveries, modelVersion: MODEL_VERSION, stats: res.stats, best: res.globalBest, spawned: res.spawned.length, retired: res.retired.length, sensitivity: res.factors.sensitivity, sigma: res.factors.sigma, hts: res.factors.hts, trigger,
     } }));
 

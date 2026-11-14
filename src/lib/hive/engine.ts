@@ -1,5 +1,6 @@
 // The hive: colonies of workers, analysts and managers that run real model experiments each cycle.
 import { VARS, bounds, evaluate, BASE_TECH, HTS_TECH, LABELS, type Design, type Metrics, type Tech, type Var } from "./model";
+import { coordinateSpecialists, collaborationReport, reviewCandidate, type CandidateReview, type Collaboration } from "./specialists";
 
 export type Role = "worker" | "scout" | "analyst" | "manager";
 export interface Bot {
@@ -15,7 +16,7 @@ export interface HiveFactors {
   hts: boolean;                    // unlocked technology
   coilLimitHits: number;
 }
-export interface Experiment { bot_id: string; bot_name: string; colony: number; params: Design; metrics: Metrics; score: number }
+export interface Experiment { bot_id: string; bot_name: string; colony: number; params: Design; metrics: Metrics; score: number; review?: CandidateReview }
 export interface Message { from_name: string; from_role: string; colony: number | null; kind: string; content: string }
 export interface Discovery { cycle: number; text: string; kind?: string; evidence?: string; method?: string; limitations?: string }
 
@@ -76,6 +77,7 @@ function pearson(xs: number[], ys: number[]) {
 }
 
 export interface CycleResult {
+  collaboration: Collaboration;
   bots: Bot[]; spawned: ReturnType<typeof makeBot>[]; retired: string[];
   experiments: Experiment[]; messages: Message[]; discoveries: Discovery[];
   factors: HiveFactors; globalBest: { score: number; pos: number[]; design: Design; metrics: Metrics } | null;
@@ -97,7 +99,7 @@ export function runCycle(cycle: number, bots: Bot[], factors: HiveFactors, prevB
   const run = (bot: Bot, pos: number[]) => {
     const design = decode(pos, tech); const m = evaluate(design, tech);
     bot.experiments++;
-    exps.push({ bot_id: bot.id, bot_name: bot.name, colony: bot.colony, params: design, metrics: m, score: m.score });
+    exps.push({ bot_id: bot.id, bot_name: bot.name, colony: bot.colony, params: design, metrics: m, score: m.score, review: reviewCandidate(design, m, tech) });
     return m.score;
   };
   const cb = (c: number) => (f.colonyBest[c] ??= { score: -1e9, pos: VARS.map(() => 0.5), stagnation: 0 });
@@ -228,9 +230,18 @@ export function runCycle(cycle: number, bots: Bot[], factors: HiveFactors, prevB
   if (f.hts !== factors.hts && best) best.pos = VARS.map(v => { const [lo, hi] = bounds(techOf(f))[v]; return (best.design[v] - lo) / (hi - lo); });
   const byRole: Record<string, number> = {};
   for (const b of bots) byRole[b.role] = (byRole[b.role] ?? 0) + 1;
+  const collaboration = coordinateSpecialists(cycle, exps, best, f, tech);
+  // A technology switch invalidates old-bound directions; probe again under new bounds next cycle.
+  if (f.hts !== factors.hts) {
+    f.colonyBias = {};
+    collaboration.nextBias = VARS.map(() => 0);
+    collaboration.decision = "Magnet scenario changed; discard prior-bound directions and re-probe next cycle.";
+  }
+  for (const finding of collaboration.findings) msgs.push({ from_name: finding.specialist, from_role: "specialist", colony: null, kind: "joint-review", content: `${finding.status}: ${finding.evidence} Limits: ${finding.limitations}` });
+  msgs.push({ from_name: "Research Director", from_role: "manager", colony: null, kind: "decision", content: collaboration.decision });
 
   return {
-    bots, spawned, retired, experiments: exps, messages: msgs, discoveries, factors: f, globalBest: best,
+    collaboration, bots, spawned, retired, experiments: exps, messages: msgs, discoveries, factors: f, globalBest: best,
     stats: { experiments: exps.length, feasible: feasible.length, improvedBots, byRole, meanScore: scores.reduce((a, b) => a + b, 0) / Math.max(1, scores.length), bestCycleScore: Math.max(...scores) },
   };
 }
@@ -246,6 +257,7 @@ export function buildReport(cycle: number, res: CycleResult, prevBestScore: numb
     res.spawned.length ? `Managers hired ${res.spawned.length} new bots${res.retired.length ? ` and retired ${res.retired.length}` : ""}.` : res.retired.length ? `Managers retired ${res.retired.length} bots.` : "",
     `Search steps next cycle: ${VARS.map((v, i) => `${v}=${(res.factors.sigma[i] ?? 0).toFixed(4)}`).join(", ")} (normalized units, adapted by personal-best success rate).`,
     ...res.discoveries.map((d) => `\nDiscovery: ${d.text}\nEvidence: ${d.evidence ?? "Legacy record"}\nMethod: ${d.method ?? "Legacy record"}\nLimits: ${d.limitations ?? "Educational model only"}`),
+    collaborationReport(res.collaboration),
     "Model v2: Bosch-Hale reactivity; IPB98(y,2) confinement; bremsstrahlung with electron temperature in eV; convergence requires <1% power imbalance within 40 s. Equal ion/electron temperature, pure D-T. Not engineering validation; no proof of ignition or net electrical gain.",
   ].filter(Boolean);
   return { title: b ? `Cycle ${cycle} — best Q ${b.metrics.Q.toFixed(1)}, score ${b.score.toFixed(2)}` : `Cycle ${cycle}`, body: lines.join("\n") };

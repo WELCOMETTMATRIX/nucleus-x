@@ -16,7 +16,10 @@ describe("scientific audit", () => {
     expect(v.fusionRelativeError).toBeLessThan(1e-12);
     expect(v.timestepRelativeError).toBeLessThan(0.01);
     expect(v.solverRelativeError).toBeLessThan(0.01);
-    expect(Math.abs(v.conservationErrorMJ)).toBeLessThan(0.1);
+    // ITER-like baseline hits the constitutive model's temperature floor; do not hide lost energy.
+    expect(v.clamped).toBe(true);
+    expect(v.passed).toBe(false);
+    expect(Math.abs(v.conservationErrorMJ)).toBeGreaterThan(0.1);
   });
   it("limits simulated commands and measures recovery rather than command issuance", () => {
     const noControl = controlTrial("none"), pid = controlTrial("pid");

@@ -7,6 +7,8 @@ import { LABELS, VARS } from "@/lib/hive/model";
 import { Button } from "@/components/ui/button";
 import { discoveryReport } from "@/lib/hive/discoveries";
 import { supabase } from "@/integrations/supabase/client";
+import { SpecialistReview } from "@/components/lab/SpecialistReview";
+import { ScientificView } from "@/components/lab/ScientificView";
 
 export const Route = createFileRoute("/hive")({
   ssr: false,
@@ -84,12 +86,14 @@ function Hive() {
       </header>
       {state?.last_error && <p className="mb-4 rounded border border-destructive p-2 text-xs text-destructive">Last cycle problem: {state.last_error}</p>}
       {downloadError && <p role="alert" className="mb-4 text-xs text-destructive">{downloadError}</p>}
+      <section className="mb-6 border-y border-border py-4"><h2 className="mb-3 font-display text-lg">Coordinated scientific team</h2><SpecialistReview collaboration={reports[0]?.data?.collaboration} /></section>
 
       <div className="mb-4 grid grid-cols-2 gap-3 font-mono md:grid-cols-6">
         {[["Cycles", state?.cycle ?? 0], ["Experiments", Number(state?.total_experiments ?? 0).toLocaleString()], ["Active bots", total], ["Workers / scouts", `${roles.worker} / ${roles.scout}`], ["Analysts", roles.analyst], ["Managers", roles.manager]].map(([k, v]) => (
           <div key={k as string} className="rounded-lg border border-border bg-card p-3"><div className="text-[10px] uppercase tracking-wider text-muted-foreground">{k}</div><div className="mt-1 text-lg">{v}</div></div>
         ))}
       </div>
+      <section className="mt-8 border-t border-border pt-6"><ScientificView reports={reports} /></section>
 
       <div className="grid gap-4 lg:grid-cols-3">
         <Card title="Best reactor design found" className="lg:col-span-1">

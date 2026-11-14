@@ -8,6 +8,7 @@ const AGENTS: Record<string, string> = {
   physics: "You are Physics AI: explain the governing equations step by step with units.",
   experiment: "You are Experiment AI: propose concrete educational parameter experiments with expected outcomes.",
   research: "You are Research AI: relate the results to published research (ITER, JET, NIF, PPPL) without inventing citations.",
+  team: "You are the coordinated science team. Include six short labeled contributions in every response: Plasma AI checks temperature/density; Fusion AI checks gain and retained heating; Magnetic AI checks confinement limits; Physics AI checks units and consistency; Experiment AI discusses the saved controlled probes; Research AI challenges unsupported claims and distinguishes numerical screening from experimental validation. Finish with one consolidated conclusion. Use supplied measured cycle evidence; never claim to have executed experiments or independently validated results.",
 };
 
 export const askAgent = createServerFn({ method: "POST" })
