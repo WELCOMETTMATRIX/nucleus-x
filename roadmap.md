@@ -1,5 +1,5 @@
 # Roadmap
-- [ ] Run all six scientific specialists together in every hive cycle, persist their shared evidence and next-cycle decisions, and verify the live reporting flow.
+- [x] Run all six scientific specialists together in every hive cycle, persist their shared evidence and next-cycle decisions, and verify the live reporting flow.
 - [x] Hive engine (1000 bots, real physics, no AI cost, learning, managers spawn bots, reports)
 - [x] Hive page with reports
 - [x] Every-minute schedule created
@@ -9,9 +9,9 @@
 - [ ] Confirm unattended scheduled cycles on the published app (blocked: app not published)
 
 ## Professional scientific upgrade
-- [ ] Add reproducible independent verification, energy accounting, engineering screening, and simulation-only control trials to saved cycles.
-- [ ] Preserve all new experiments and communications with checked persistence and reproducible seeds.
-- [ ] Add scientific dashboard, step inspection, evidence classifications, and PDF/CSV exports.
-- [ ] Integrate accessible experimental references without inventing missing measurements.
-- [ ] Verify calculations and the saved-cycle reporting flow.
+- [x] Add reproducible independent numerical verification, energy accounting, engineering screening, and simulation-only control trials to saved cycles.
+- [x] Preserve all new experiments and communications with checked persistence and reproducible seeds.
+- [x] Add scientific dashboard, step inspection, evidence classifications, and PDF/CSV exports.
+- [x] Integrate published experimental references without inventing missing measurements; matched diagnostic datasets remain unavailable.
+- [x] Verify calculations and the saved-cycle reporting flow.
 - [ ] Higher-fidelity transport/MHD verification and complete engineering certification (requires external solver workers, diagnostic datasets, and material/component specifications).
