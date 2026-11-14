@@ -1,6 +1,6 @@
 import { SPECIALISTS, type Collaboration } from "@/lib/hive/specialists";
 
-export function SpecialistReview({ collaboration }: { collaboration?: Collaboration }) {
+export function SpecialistReview({ collaboration }: { collaboration: Collaboration | undefined }) {
   return <div className="space-y-3 text-xs" aria-label="Joint specialist review">
     <div className="flex flex-wrap gap-x-3 gap-y-2 font-mono text-primary">{SPECIALISTS.map(name => <span key={name}>{name}</span>)}</div>
     {collaboration ? <>
