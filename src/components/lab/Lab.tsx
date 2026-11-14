@@ -8,11 +8,8 @@ import { Button } from "@/components/ui/button";
 import { Reactor, type SceneState } from "./Reactor";
 import { derive, step, IGNITION_TRIPLE, KELVIN_PER_KEV, type Snapshot } from "@/lib/physics";
 import { askAgent } from "@/lib/ai.functions";
-
-const AGENTS = [
-  ["plasma", "Plasma AI"], ["fusion", "Fusion AI"], ["magnetic", "Magnetic AI"],
-  ["physics", "Physics AI"], ["experiment", "Experiment AI"], ["research", "Research AI"],
-] as const;
+import { SpecialistReview } from "./SpecialistReview";
+import type { Collaboration } from "@/lib/hive/specialists";
 
 const fmt = (v: number, d = 2) => (Math.abs(v) >= 1e4 || (Math.abs(v) < 1e-2 && v !== 0) ? v.toExponential(d) : v.toFixed(d));
 
@@ -73,7 +70,6 @@ export function Lab() {
 
 
   // AI
-  const [agent, setAgent] = useState<string>("physics");
   const [msgs, setMsgs] = useState<Msg[]>([]);
   const [q, setQ] = useState("");
   const [busy, setBusy] = useState(false);
@@ -82,7 +78,7 @@ export function Lab() {
     const history = msgs.slice(-10);
     setMsgs((m) => [...m, { role: "user", content: question }]); setQ(""); setBusy(true);
     const context = `Params: ${JSON.stringify(p)}, q/m scale ${qm}. Current t=${cur.t.toFixed(2)}s, T=${cur.TkeV.toFixed(2)} keV, P_fus=${cur.Pfus.toFixed(1)} MW, P_alpha=${cur.Palpha.toFixed(1)} MW, P_brem=${cur.Pbrem.toFixed(1)} MW, P_loss=${cur.Ploss.toFixed(1)} MW, Q=${cur.Q.toFixed(2)}, beta=${(cur.beta * 100).toFixed(2)}%, nTτ=${cur.tripleProduct.toExponential(2)} keV·s/m³. Past runs: ${JSON.stringify(runs.slice(0, 4))}`;
-    try { const r = await askAgent({ data: { agent, question, context, history } }); setMsgs((m) => [...m, { role: "assistant", content: r.text }]); }
+    try { const r = await askAgent({ data: { agent: "team", question, context: `${context}\nJoint cycle evidence: ${JSON.stringify((latest?.data as unknown as { collaboration?: Collaboration })?.collaboration ?? null)}`.slice(0, 4000), history } }); setMsgs((m) => [...m, { role: "assistant", content: r.text }]); }
     catch { setMsgs((m) => [...m, { role: "assistant", content: "Couldn't reach the AI. Try again." }]); }
     finally { setBusy(false); }
   };
@@ -119,6 +115,7 @@ export function Lab() {
           <p className="mt-2 text-muted-foreground">{metrics.violations.length ? metrics.violations.join(" · ") : "Within all modeled constraints"}</p>
           <label className="mt-3 flex items-center justify-between">Magnetic field lines <Switch checked={showField} onCheckedChange={setShowField} /></label>
         </div>
+        <div className="mt-4 border-t border-border pt-3"><SpecialistReview collaboration={(latest?.data as unknown as { collaboration?: Collaboration })?.collaboration} /></div>
         {latest && <details className="mt-4 border-t border-border pt-3 text-xs"><summary className="cursor-pointer text-primary">Latest hive report · cycle {latest.cycle}</summary><p className="mt-2 whitespace-pre-wrap leading-relaxed text-muted-foreground">{latest.body}</p></details>}
         {runs.length > 0 && (
           <div className="mt-5">
@@ -170,9 +167,7 @@ export function Lab() {
         {/* AI */}
         <div className="lab-chat flex h-[calc(100vh-30rem)] min-h-56 flex-col rounded-md border border-border bg-card/80 backdrop-blur-md">
           <div className="flex flex-wrap gap-1 border-b border-border p-2">
-            {AGENTS.map(([id, name]) => (
-              <Button variant="ghost" size="sm" key={id} onClick={() => setAgent(id)} className={`rounded px-2 py-1 font-mono text-[10px] uppercase tracking-wider ${agent === id ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:text-foreground"}`}>{name}</Button>
-            ))}
+            <span className="font-mono text-[10px] text-primary">Joint science team · optional AI chat</span>
           </div>
           <div className="flex-1 space-y-2 overflow-y-auto p-3 text-xs leading-relaxed">
             {msgs.length === 0 && (
