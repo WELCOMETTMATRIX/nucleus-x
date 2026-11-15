@@ -9,6 +9,7 @@ import { discoveryReport } from "@/lib/hive/discoveries";
 import { getHiveReportsPage } from "@/lib/hive/hive.functions";
 import { SpecialistReview } from "@/components/lab/SpecialistReview";
 import { ScientificView } from "@/components/lab/ScientificView";
+import { DiscoveryLedger } from "@/components/lab/DiscoveryLedger";
 
 export const Route = createFileRoute("/hive")({
   ssr: false,
@@ -92,6 +93,7 @@ function Hive() {
           <div key={k as string} className="rounded-lg border border-border bg-card p-3"><div className="text-[10px] uppercase tracking-wider text-muted-foreground">{k}</div><div className="mt-1 text-lg">{v}</div></div>
         ))}
       </div>
+      <section className="mt-8 border-t border-border pt-6"><DiscoveryLedger /></section>
       <section className="mt-8 border-t border-border pt-6"><ScientificView reports={reports} /></section>
 
       <div className="grid gap-4 lg:grid-cols-3">

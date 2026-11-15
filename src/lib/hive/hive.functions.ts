@@ -34,3 +34,10 @@ export const getHiveReportsPage = createServerFn({ method: "GET" })
     if (error) { console.error(error); throw new Error("Could not load reports"); }
     return rows ?? [];
   });
+
+export const getHiveLedger = createServerFn({ method: "GET" }).handler(async () => {
+  const db = await admin();
+  const { data, error } = await db.from("hive_ledger").select("key,kind,statement,status,domain,variables,links,detail,history,tests,failures,first_cycle,last_cycle").order("last_cycle", { ascending: false }).limit(200);
+  if (error) { console.error(error); throw new Error("Could not load ledger"); }
+  return data ?? [];
+});

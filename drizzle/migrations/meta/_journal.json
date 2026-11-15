@@ -8,6 +8,13 @@
       "when": 1794701657396,
       "tag": "0000_restrict_hive_direct_reads",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1794701785213,
+      "tag": "0001_scientific_ledger",
+      "breakpoints": true
     }
   ]
 }

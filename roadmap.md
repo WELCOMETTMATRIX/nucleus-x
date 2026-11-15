@@ -15,3 +15,9 @@
 - [x] Integrate published experimental references without inventing missing measurements; matched diagnostic datasets remain unavailable.
 - [x] Verify calculations and the saved-cycle reporting flow.
 - [ ] Higher-fidelity transport/MHD verification and complete engineering certification (requires external solver workers, diagnostic datasets, and material/component specifications).
+
+## Scientific discovery engine
+- [x] Discovery pipeline every cycle (hypothesis, uncertainty, independent reproduction, adversarial counterfactual, meta-model) with evidence classes.
+- [x] Persistent searchable ledger keeping failed/refuted results, linked by variables.
+- [ ] Higher-fidelity fusion physics (Ti/Te, profiles, transport, Grad-Shafranov, MHD) and multidisciplinary modules (needs dedicated solvers per field; next phases).
+- [ ] Bayesian/evolutionary/novelty search and plateau-driven research planning (next phase).

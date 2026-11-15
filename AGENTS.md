@@ -37,3 +37,4 @@ use the editor.
 - Scientific audits run once on the best saved design, outside swarm scoring, using a separate midpoint solver and simulation-only reduced-order control trials; verification must not slow every candidate or imply experimental validation.
 - New cycle reports retain replay inputs, all candidate records, Pareto tradeoffs and scientific evidence without pruning; immutable historical reports separate results by model version.
 - All six deterministic specialists review every hive cycle through the pure specialist coordinator; jointly screened paired probes supply persisted next-cycle bias, keeping recurring analysis free of language-model inference.
+- Discovery pipeline (`src/lib/hive/discovery.ts`) runs once per cycle after scoring and writes to an upserted ledger keyed by hypothesis, so repeat tests accumulate history instead of duplicating rows.
