@@ -6,7 +6,7 @@ import { hiveQuery } from "@/lib/hive/queries";
 import { LABELS, VARS } from "@/lib/hive/model";
 import { Button } from "@/components/ui/button";
 import { discoveryReport } from "@/lib/hive/discoveries";
-import { supabase } from "@/integrations/supabase/client";
+import { getHiveReportsPage } from "@/lib/hive/hive.functions";
 import { SpecialistReview } from "@/components/lab/SpecialistReview";
 import { ScientificView } from "@/components/lab/ScientificView";
 
@@ -42,8 +42,7 @@ function Card({ title, children, className = "" }: { title: string; children: Re
 async function downloadAll(state: Any) {
   const reports: Any[] = [];
   for (let from = 0; ; from += 500) {
-    const { data, error } = await supabase.from("hive_reports").select("cycle,title,body,data").lte("cycle", state?.cycle ?? 0).order("cycle", { ascending: false }).range(from, from + 499);
-    if (error) throw error;
+    const data: Any[] = await getHiveReportsPage({ data: { from, maxCycle: Number(state?.cycle ?? 0) } });
     reports.push(...data);
     if (data.length < 500) break;
   }
