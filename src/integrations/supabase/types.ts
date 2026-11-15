@@ -104,6 +104,57 @@ export type Database = {
         }
         Relationships: []
       }
+      hive_ledger: {
+        Row: {
+          detail: Json
+          domain: string
+          failures: number
+          first_cycle: number
+          history: Json
+          key: string
+          kind: string
+          last_cycle: number
+          links: string[]
+          statement: string
+          status: string
+          tests: number
+          updated_at: string
+          variables: string[]
+        }
+        Insert: {
+          detail?: Json
+          domain?: string
+          failures?: number
+          first_cycle: number
+          history?: Json
+          key: string
+          kind: string
+          last_cycle: number
+          links?: string[]
+          statement: string
+          status: string
+          tests?: number
+          updated_at?: string
+          variables?: string[]
+        }
+        Update: {
+          detail?: Json
+          domain?: string
+          failures?: number
+          first_cycle?: number
+          history?: Json
+          key?: string
+          kind?: string
+          last_cycle?: number
+          links?: string[]
+          statement?: string
+          status?: string
+          tests?: number
+          updated_at?: string
+          variables?: string[]
+        }
+        Relationships: []
+      }
       hive_messages: {
         Row: {
           colony: number | null
