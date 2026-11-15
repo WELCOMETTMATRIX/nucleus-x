@@ -66,10 +66,10 @@ export async function runHiveCycle(trigger: string) {
     const reportId = `m${MODEL_VERSION}-c${cycle}-s${seed}-best`;
     const discovery = runDiscovery(cycle, res.experiments, res.globalBest, tech, seed);
     await saveLedger(cycle, discovery.entries);
-    await checked(db.from("hive_reports").insert({ cycle, title: report.title, body: `${report.body}${scientific ? `\n\n${scientificReport(reportId, scientific, now.toISOString())}` : ""}`, data: {
+    await checked(db.from("hive_reports").upsert({ cycle, title: report.title, body: `${report.body}${scientific ? `\n\n${scientificReport(reportId, scientific, now.toISOString())}` : ""}`, data: {
       scientific, collaboration: res.collaboration, discoveryPipeline: discovery, reportId, replayInput: input, pareto: pareto(experimentRows).map(e => ({ params: e.params, metrics: e.metrics, score: e.score })),
       discoveries: res.discoveries, modelVersion: MODEL_VERSION, stats: res.stats, best: res.globalBest, spawned: res.spawned.length, retired: res.retired.length, sensitivity: res.factors.sensitivity, sigma: res.factors.sigma, hts: res.factors.hts, trigger,
-    } }));
+    } }, { onConflict: "cycle" }));
 
     await checked(db.from("hive_state").update({
       cycle, best: res.globalBest, factors: res.factors,
