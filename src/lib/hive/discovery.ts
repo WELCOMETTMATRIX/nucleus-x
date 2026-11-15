@@ -97,10 +97,10 @@ export function runDiscovery(cycle: number, experiments: Experiment[], best: { d
     const sd = Math.sqrt(res.reduce((s, v) => s + v * v, 0) / res.length);
     const out = res.map((v, i) => ({ v, i })).filter((o) => Math.abs(o.v) > 3 * sd);
     if (out.length) {
-      const worst = out.sort((a, c) => Math.abs(c.v) - Math.abs(a.v))[0]; const e = data[worst.i];
+      const worst = out.sort((a, c) => Math.abs(c.v) - Math.abs(a.v))[0]!; const e = data[worst.i]!;
       const lim = e.metrics.TkeV < 1 || e.metrics.TkeV > 90 ? "near temperature bounds (possible model-boundary artifact)" : e.metrics.violations.length ? `with violations: ${e.metrics.violations.join(", ")}` : "inside all limits";
       entries.push({ key: `anomaly:${t.key}:${lim.slice(0, 12)}`, kind: "anomaly", statement: `${out.length} experiments deviate >3σ from the ${t.label} scaling; largest ${(worst.v / sd).toFixed(1)}σ ${lim}.`,
-        status: "OBSERVATION", domain: "plasma-fusion", variables: [t.key], links: [entries[entries.length - 1].key],
+        status: "OBSERVATION", domain: "plasma-fusion", variables: [t.key], links: [entries[entries.length - 1]!.key],
         evidence: [{ method: "residual z-score vs fitted law", agent: "Discovery Agent", result: `σ=${sd.toFixed(3)} (log units), outliers=${out.length}`, passed: null }],
         uncertainty: "Single-cycle residual statistics.", assumptions: "Power-law baseline.", units: "log residual", conditions: `Cycle ${cycle}` });
     }
