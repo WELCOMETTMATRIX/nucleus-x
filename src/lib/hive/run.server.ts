@@ -3,6 +3,7 @@ import { supabaseAdmin } from "@/integrations/supabase/client.server";
 import { VARS, bounds, MODEL_VERSION, type Design } from "./model";
 import { buildReport, defaultFactors, runCycle, seedPopulation, techOf, type Bot, type HiveFactors } from "./engine";
 import { auditDesign, pareto, scientificReport } from "./science";
+import { runDiscovery, type LedgerEntry } from "./discovery";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const db = supabaseAdmin as any;
@@ -63,8 +64,10 @@ export async function runHiveCycle(trigger: string) {
     const report = buildReport(cycle, res, versionChanged ? null : locked.best?.score ?? null);
     const scientific = res.globalBest ? auditDesign(res.globalBest.design, res.globalBest.metrics, tech) : null;
     const reportId = `m${MODEL_VERSION}-c${cycle}-s${seed}-best`;
+    const discovery = runDiscovery(cycle, res.experiments, res.globalBest, tech, seed);
+    await saveLedger(cycle, discovery.entries);
     await checked(db.from("hive_reports").insert({ cycle, title: report.title, body: `${report.body}${scientific ? `\n\n${scientificReport(reportId, scientific, now.toISOString())}` : ""}`, data: {
-      scientific, collaboration: res.collaboration, reportId, replayInput: input, pareto: pareto(experimentRows).map(e => ({ params: e.params, metrics: e.metrics, score: e.score })),
+      scientific, collaboration: res.collaboration, discoveryPipeline: discovery, reportId, replayInput: input, pareto: pareto(experimentRows).map(e => ({ params: e.params, metrics: e.metrics, score: e.score })),
       discoveries: res.discoveries, modelVersion: MODEL_VERSION, stats: res.stats, best: res.globalBest, spawned: res.spawned.length, retired: res.retired.length, sensitivity: res.factors.sensitivity, sigma: res.factors.sigma, hts: res.factors.hts, trigger,
     } }));
 
@@ -80,4 +83,22 @@ export async function runHiveCycle(trigger: string) {
     await db.from("hive_state").update({ lock_until: "epoch", last_error: String((e as Error)?.message ?? e).slice(0, 500) }).eq("id", 1);
     throw e;
   }
+}
+
+// Persistent ledger: same key accumulates tests/failures and history; refuted results are kept.
+async function saveLedger(cycle: number, entries: LedgerEntry[]) {
+  if (!entries.length) return;
+  const { data: prev, error } = await db.from("hive_ledger").select("key,tests,failures,history,first_cycle").in("key", entries.map((e) => e.key));
+  if (error) throw error;
+  const map = new Map((prev ?? []).map((p: { key: string }) => [p.key, p]));
+  const rows = entries.map((e) => {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const p: any = map.get(e.key);
+    const failed = e.status === "REFUTED" || e.evidence.some((x) => x.passed === false);
+    const history = [...(p?.history ?? []), { cycle, status: e.status }].slice(-200);
+    return { key: e.key, kind: e.kind, statement: e.statement, status: e.status, domain: e.domain, variables: e.variables, links: e.links,
+      detail: { evidence: e.evidence, uncertainty: e.uncertainty, assumptions: e.assumptions, units: e.units, conditions: e.conditions },
+      history, tests: (p?.tests ?? 0) + 1, failures: (p?.failures ?? 0) + (failed ? 1 : 0), first_cycle: p?.first_cycle ?? cycle, last_cycle: cycle, updated_at: new Date().toISOString() };
+  });
+  await checked(db.from("hive_ledger").upsert(rows));
 }
