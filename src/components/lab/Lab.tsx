@@ -64,7 +64,7 @@ export function Lab() {
       }
     }, 50);
     return () => clearInterval(id);
-  }, [running, p]);
+  }, [running, p, state?.cycle]);
 
   const cur = data[data.length - 1] ?? derive(0, p.TkeV, p);
 
@@ -103,8 +103,9 @@ export function Lab() {
       {/* Controls */}
       <aside className="lab-parameters absolute left-5 top-24 bottom-5 w-72 overflow-y-auto rounded-lg border border-border bg-card/75 p-4 backdrop-blur-md">
         <h2 className="mb-3 font-mono text-[11px] uppercase tracking-widest text-muted-foreground">Hive-managed parameters</h2>
-        <p className={`mb-3 text-xs ${live ? "text-primary" : "text-destructive"}`}>{live ? `Live · cycle ${state?.cycle}` : "Scheduler offline · last saved design"}</p>
-        {candidate?.metrics?.modelVersion !== MODEL_VERSION && <p className="mb-3 text-xs text-muted-foreground">Saved design recalculated with corrected model v2. Awaiting a new hive cycle.</p>}
+        <p className={`mb-3 text-xs ${live ? "text-primary" : "text-muted-foreground"}`} role="status">{hive.isPending ? "Loading saved hive design…" : hive.isError ? "Hive results unavailable · reference design replay" : live ? `Live · cycle ${state?.cycle}` : state?.status === "paused" ? "Hive paused · last saved design" : candidate?.design ? `Last saved design · cycle ${state?.cycle} · awaiting automatic cycle` : "Reference design · awaiting first saved cycle"}</p>
+        {hive.isError && <Button size="sm" variant="outline" className="mb-3" onClick={() => hive.refetch()}>Retry loading</Button>}
+        {candidate?.metrics && candidate.metrics.modelVersion !== MODEL_VERSION && <p className="mb-3 text-xs text-muted-foreground">Saved design recalculated with corrected model v2. Awaiting a new hive cycle.</p>}
         <dl className="space-y-2 text-xs">
           {VARS.map(v => <div key={v} className="flex justify-between gap-3"><dt className="text-muted-foreground">{LABELS[v]}</dt><dd className="font-mono text-primary">{fmt(design[v])}</dd></div>)}
           <div className="flex justify-between"><dt>Confinement τE</dt><dd className="font-mono">{fmt(cur.tauE)} s</dd></div>
@@ -173,7 +174,7 @@ export function Lab() {
             {msgs.length === 0 && (
               <div className="space-y-1.5">
                 {["Explain what's happening in my plasma right now", "How can I reach ignition with these settings?", "Compare my last runs"].map((s) => (
-                  <Button variant="outline" key={s} onClick={() => ask(s)} className="block w-full rounded border border-border p-2 text-left text-muted-foreground hover:border-primary hover:text-foreground">{s}</Button>
+                  <Button variant="outline" key={s} onClick={() => ask(s)} className="block h-auto w-full whitespace-normal rounded border border-border p-2 text-left text-muted-foreground hover:border-primary hover:text-foreground">{s}</Button>
                 ))}
               </div>
             )}
@@ -181,7 +182,7 @@ export function Lab() {
             {busy && <div className="animate-pulse font-mono text-muted-foreground">analyzing…</div>}
           </div>
           <form onSubmit={(e) => { e.preventDefault(); ask(q); }} className="flex gap-2 border-t border-border p-2">
-            <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Ask the AI scientist…" className="flex-1 rounded border border-input bg-background/60 px-2 py-1.5 text-xs outline-none focus:border-primary" />
+            <input aria-label="Question for the science team" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Ask the AI scientist…" className="min-w-0 flex-1 rounded border border-input bg-background/60 px-2 py-1.5 text-xs outline-none focus:border-primary" />
             <Button size="sm" disabled={busy}>Ask</Button>
           </form>
         </div>

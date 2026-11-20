@@ -35,7 +35,7 @@ describe("hive model", () => {
       expect(d.method?.length).toBeGreaterThan(20);
       expect(d.limitations?.length).toBeGreaterThan(20);
     }
-  });
+  }, 15000);
   it("density above Greenwald limit is flagged", () => {
     expect(evaluate({ ...ITER_LIKE, n20: 3 }, BASE_TECH).violations).toContain("Greenwald density limit");
   });

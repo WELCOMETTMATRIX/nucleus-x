@@ -4,6 +4,7 @@ import { VARS, bounds, MODEL_VERSION, type Design } from "./model";
 import { buildReport, defaultFactors, runCycle, seedPopulation, techOf, type Bot, type HiveFactors } from "./engine";
 import { auditDesign, pareto, scientificReport } from "./science";
 import { runDiscovery, type LedgerEntry } from "./discovery";
+import { ledgerProgress, type LedgerPrevious } from "./persistence";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const db = supabaseAdmin as any;
@@ -25,16 +26,35 @@ async function loadBots(): Promise<Bot[]> {
 
 export async function runHiveCycle(trigger: string) {
   const now = new Date();
+  const lease = new Date(now.getTime() + 10 * 60_000).toISOString();
   const { data: locked, error: lockErr } = await db.from("hive_state")
-    .update({ lock_until: new Date(now.getTime() + 55_000).toISOString() })
+    .update({ lock_until: lease })
     .eq("id", 1).lt("lock_until", now.toISOString()).select().maybeSingle();
   if (lockErr) throw lockErr;
   if (!locked) return { skipped: "another cycle is running" };
   if (locked.status === "paused") {
-    await db.from("hive_state").update({ lock_until: "epoch" }).eq("id", 1);
+    await checked(db.from("hive_state").update({ lock_until: "epoch" }).eq("id", 1).eq("lock_until", lease));
     return { skipped: "paused" };
   }
   try {
+    // A saved report is a completed computation checkpoint. If state finalization
+    // failed, recover it rather than repeat experiments or overwrite its evidence.
+    const { data: pending, error: pendingError } = await db.from("hive_reports")
+      .select("cycle,data,created_at").gt("cycle", locked.cycle).order("cycle").limit(1).maybeSingle();
+    if (pendingError) throw pendingError;
+    if (pending) {
+      const saved = pending.data;
+      if (!saved?.stats || !saved?.best) throw new Error("Saved cycle checkpoint is incomplete; historical evidence was preserved.");
+      const recoveredFactors = saved.checkpointFactors ?? { ...locked.factors, sigma: saved.sigma, sensitivity: saved.sensitivity, hts: saved.hts, colonyBias: {} };
+      await saveLedger(pending.cycle, saved.discoveryPipeline?.entries ?? []);
+      await checked(db.from("hive_state").update({
+        cycle: pending.cycle, best: saved.best, factors: recoveredFactors,
+        discoveries: [...(locked.discoveries ?? []), ...(saved.discoveries ?? [])],
+        total_experiments: Number(locked.total_experiments) + Number(saved.stats.experiments),
+        last_run_at: pending.created_at, last_error: null, lock_until: "epoch", updated_at: now.toISOString(),
+      }).eq("id", 1).eq("lock_until", lease));
+      return { recovered: true, cycle: pending.cycle, experiments: saved.stats.experiments };
+    }
     let bots = await loadBots();
     if (bots.length === 0) {
       const seed = seedPopulation(Date.now());
@@ -66,21 +86,21 @@ export async function runHiveCycle(trigger: string) {
     const reportId = `m${MODEL_VERSION}-c${cycle}-s${seed}-best`;
     const discovery = runDiscovery(cycle, res.experiments, res.globalBest, tech, seed);
     await saveLedger(cycle, discovery.entries);
-    await checked(db.from("hive_reports").upsert({ cycle, title: report.title, body: `${report.body}${scientific ? `\n\n${scientificReport(reportId, scientific, now.toISOString())}` : ""}`, data: {
+    await checked(db.from("hive_reports").insert({ cycle, title: report.title, body: `${report.body}${scientific ? `\n\n${scientificReport(reportId, scientific, now.toISOString())}` : ""}`, data: {
       scientific, collaboration: res.collaboration, discoveryPipeline: discovery, reportId, replayInput: input, pareto: pareto(experimentRows).map(e => ({ params: e.params, metrics: e.metrics, score: e.score })),
-      discoveries: res.discoveries, modelVersion: MODEL_VERSION, stats: res.stats, best: res.globalBest, spawned: res.spawned.length, retired: res.retired.length, sensitivity: res.factors.sensitivity, sigma: res.factors.sigma, hts: res.factors.hts, trigger,
-    } }, { onConflict: "cycle" }));
+      checkpointFactors: res.factors, discoveries: res.discoveries, modelVersion: MODEL_VERSION, stats: res.stats, best: res.globalBest, spawned: res.spawned.length, retired: res.retired.length, sensitivity: res.factors.sensitivity, sigma: res.factors.sigma, hts: res.factors.hts, trigger,
+    } }));
 
     await checked(db.from("hive_state").update({
       cycle, best: res.globalBest, factors: res.factors,
       discoveries: [...(locked.discoveries ?? []), ...res.discoveries],
       total_experiments: Number(locked.total_experiments) + res.stats.experiments,
       last_run_at: new Date().toISOString(), last_error: null, lock_until: "epoch", updated_at: new Date().toISOString(),
-    }).eq("id", 1));
+    }).eq("id", 1).eq("lock_until", lease));
     return { cycle, experiments: res.stats.experiments, best: res.globalBest?.score };
   } catch (e) {
     console.error("hive cycle failed", e);
-    await db.from("hive_state").update({ lock_until: "epoch", last_error: String((e as Error)?.message ?? e).slice(0, 500) }).eq("id", 1);
+    await db.from("hive_state").update({ lock_until: "epoch", last_error: String((e as Error)?.message ?? e).slice(0, 500) }).eq("id", 1).eq("lock_until", lease);
     throw e;
   }
 }
@@ -93,12 +113,10 @@ async function saveLedger(cycle: number, entries: LedgerEntry[]) {
   const map = new Map((prev ?? []).map((p: { key: string }) => [p.key, p]));
   const rows = entries.map((e) => {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const p: any = map.get(e.key);
-    const failed = e.status === "REFUTED" || e.evidence.some((x) => x.passed === false);
-    const history = [...(p?.history ?? []), { cycle, status: e.status }].slice(-200);
+    const p = map.get(e.key) as LedgerPrevious | undefined;
     return { key: e.key, kind: e.kind, statement: e.statement, status: e.status, domain: e.domain, variables: e.variables, links: e.links,
       detail: { evidence: e.evidence, uncertainty: e.uncertainty, assumptions: e.assumptions, units: e.units, conditions: e.conditions },
-      history, tests: (p?.tests ?? 0) + 1, failures: (p?.failures ?? 0) + (failed ? 1 : 0), first_cycle: p?.first_cycle ?? cycle, last_cycle: cycle, updated_at: new Date().toISOString() };
+      ...ledgerProgress(cycle, e, p), updated_at: new Date().toISOString() };
   });
   await checked(db.from("hive_ledger").upsert(rows));
 }

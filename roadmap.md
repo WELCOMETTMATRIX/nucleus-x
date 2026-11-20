@@ -1,4 +1,5 @@
 # Roadmap
+- [x] Fix interrupted-cycle recovery, verify saved-design loading, and improve ledger error/search states; 26 tests and saved-cycle browser checks passed.
 - [x] Run all six scientific specialists together in every hive cycle, persist their shared evidence and next-cycle decisions, and verify the live reporting flow.
 - [x] Hive engine (1000 bots, real physics, no AI cost, learning, managers spawn bots, reports)
 - [x] Hive page with reports
@@ -6,7 +7,7 @@
 - [x] Hive-controlled lab parameters and geometry, without manual physics controls
 - [x] Consistent power balance, convergence checks, and evidence-backed discoveries
 - [x] Complete discovery reports and live UI verification
-- [ ] Confirm unattended scheduled cycles on the published app (blocked: app not published)
+- [ ] Confirm unattended scheduled cycles on the published app (blocked: updated recovery code needs publishing; existing live schedule still runs the older version).
 
 ## Professional scientific upgrade
 - [x] Add reproducible independent numerical verification, energy accounting, engineering screening, and simulation-only control trials to saved cycles.

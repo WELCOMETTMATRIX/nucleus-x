@@ -78,7 +78,7 @@ function Hive() {
         <div className="flex items-center gap-3 font-mono text-xs">
           <span className={`flex items-center gap-2 ${live ? "text-primary" : "text-muted-foreground"}`}>
             <span className={`h-2 w-2 rounded-full ${live ? "animate-pulse bg-primary" : "bg-muted-foreground"}`} />
-            {live ? `Live · last cycle ${lastRun}s ago` : state?.status === "paused" ? "Paused" : "Scheduler offline"}
+            {live ? `Live · last cycle ${lastRun}s ago` : state?.status === "paused" ? "Paused" : "Awaiting automatic cycle"}
           </span>
           <Button variant="outline" size="sm" disabled={downloading} onClick={async () => { setDownloading(true); setDownloadError(""); try { await downloadAll(state); } catch { setDownloadError("Report download failed. Please try again."); } finally { setDownloading(false); } }}>Download full report</Button>
           <Link to="/" className="rounded border border-border px-3 py-1.5 hover:border-primary">3D lab</Link>
